@@ -1,0 +1,16 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:03.000
+Open a terminal in the project root.
+
+00:00:03.000 --> 00:00:06.000
+node --check index.mjs
+
+00:00:06.000 --> 00:00:08.000
+Fix any syntax errors before continuing.
+
+00:00:08.000 --> 00:00:11.000
+node --test
+
+00:00:11.000 --> 00:00:14.000
+Verify that the report shows at least one test and zero failures.

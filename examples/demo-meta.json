@@ -1,0 +1,5 @@
+{
+  "title": "Check a Node.js module before committing",
+  "description": "Use the built-in syntax checker and test runner. Start in a project with index.mjs and a test directory.",
+  "chapters": [{"title":"Check syntax","startSec":0},{"title":"Run the tests","startSec":8}]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "video2skill",
+  "version": "1.0.0",
+  "description": "Compile tutorial captions into reviewable skills and runbooks.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

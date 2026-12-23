@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "video2skill": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@sldgtr/video2skill@1.0.0",
+        "mcp"
+      ]
+    }
+  }
+}

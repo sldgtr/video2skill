@@ -1,0 +1,54 @@
+{
+  "name": "@sldgtr/video2skill",
+  "version": "1.0.0",
+  "description": "Compile tutorial captions into reviewable agent skills, JSON and runbooks.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {},
+  "bin": {
+    "video2skill": "./bin/video2skill.mjs",
+    "video2skill-mcp": "./bin/video2skill-mcp.mjs"
+  },
+  "exports": "./src/index.mjs",
+  "scripts": {
+    "test": "node --test"
+  },
+  "mcpName": "io.github.sldgtr/video2skill",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sldgtr/video2skill.git"
+  },
+  "homepage": "https://github.com/sldgtr/video2skill#readme",
+  "bugs": {
+    "url": "https://github.com/sldgtr/video2skill/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "codex",
+    "claude-code",
+    "cursor",
+    "agent-skills",
+    "video",
+    "youtube",
+    "tutorial"
+  ],
+  "files": [
+    "bin",
+    "src",
+    "examples",
+    "skills",
+    "assets/demo.gif",
+    ".codex-plugin/plugin.json",
+    ".mcp.json",
+    "README.zh-CN.md",
+    "server.json",
+    "SECURITY.md"
+  ]
+}

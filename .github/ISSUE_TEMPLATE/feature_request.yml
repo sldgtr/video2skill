@@ -1,0 +1,10 @@
+name: Feature request
+description: Describe a missing workflow
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What would you like to do?
+      description: Include a small example of the input and desired output.
+    validations:
+      required: true
