@@ -1,12 +1,22 @@
 # video2skill
 
+[![CI](https://github.com/sldgtr/video2skill/actions/workflows/ci.yml/badge.svg)](https://github.com/sldgtr/video2skill/actions/workflows/ci.yml)
+
 [English](./README.md)
 
 ![video2skill 终端与 MCP 实录演示](./assets/demo.gif)
 
 把视频教程里的字幕、章节和简介整理成一份 SKILL.md 和一份结构化配方，保留时间戳，把需要确认的高风险操作单独列出来。只用 Node.js 20+ 内置模块，无需 API 密钥。
 
-## 十秒体验
+## 从源码试用（Node.js 20 以上，无需安装依赖）
+
+~~~sh
+git clone --depth 1 https://github.com/sldgtr/video2skill.git
+cd video2skill
+node bin/video2skill.mjs --demo --out ./demo-skill
+~~~
+
+## 通过 npm 体验（请使用新的输出目录）
 
 ```sh
 npx @sldgtr/video2skill --demo --out ./demo-skill

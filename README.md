@@ -1,12 +1,22 @@
 # video2skill
 
+[![CI](https://github.com/sldgtr/video2skill/actions/workflows/ci.yml/badge.svg)](https://github.com/sldgtr/video2skill/actions/workflows/ci.yml)
+
 [简体中文](./README.zh-CN.md)
 
 ![video2skill CLI and MCP demo](./assets/demo.gif)
 
 Turn a tutorial into a SKILL.md and a machine-readable recipe. The compiler reads captions, chapters and descriptions, preserves timestamps and flags commands that need a second look. It uses Node.js 20+ built-ins and requires no API key.
 
-## Try it in ten seconds
+## Run from source with Node.js 20+ (no npm install required)
+
+~~~sh
+git clone --depth 1 https://github.com/sldgtr/video2skill.git
+cd video2skill
+node bin/video2skill.mjs --demo --out ./demo-skill
+~~~
+
+## Run the demo via npm (use a fresh output directory)
 
 ```sh
 npx @sldgtr/video2skill --demo --out ./demo-skill
