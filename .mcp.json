@@ -1,11 +1,9 @@
 {
   "mcpServers": {
     "video2skill": {
-      "command": "npx",
+      "command": "node",
       "args": [
-        "-y",
-        "@sldgtr/video2skill@1.0.0",
-        "mcp"
+        "${PLUGIN_ROOT}/bin/video2skill-mcp.mjs"
       ]
     }
   }

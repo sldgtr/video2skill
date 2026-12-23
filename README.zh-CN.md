@@ -8,6 +8,8 @@
 
 把视频教程里的字幕、章节和简介整理成一份 SKILL.md 和一份结构化配方，保留时间戳，把需要确认的高风险操作单独列出来。只用 Node.js 20+ 内置模块，无需 API 密钥。
 
+[原始字幕](examples/demo-tutorial.vtt) → [生成的手册](examples/demo-skill/SKILL.md) · [结构化步骤](examples/demo-skill/recipe.json)
+
 ## 从源码试用（Node.js 20 以上，无需安装依赖）
 
 ~~~sh
@@ -16,11 +18,6 @@ cd video2skill
 node bin/video2skill.mjs --demo --out ./demo-skill
 ~~~
 
-## 通过 npm 体验（请使用新的输出目录）
-
-```sh
-npx @sldgtr/video2skill --demo --out ./demo-skill
-```
 
 打开 `demo-skill/SKILL.md` 和 `demo-skill/recipe.json`。示例讲的是提交代码前如何检查 Node 模块，以下几行直接取自生成的手册。
 
@@ -31,16 +28,16 @@ npx @sldgtr/video2skill --demo --out ./demo-skill
 6. ` node --test ` (8s)
 ```
 
-首次使用 npx 需要获取包，包就绪后示例全程离线。从源码目录运行 `node bin/video2skill.mjs --demo --out ./demo-skill` 无需安装依赖。每次请用新目录，已有文件不会被覆盖。
+示例完全离线。每次请用新目录，已有文件不会被覆盖。
 
 ## 换成自己的教程
 
 ```sh
-npx @sldgtr/video2skill "https://www.youtube.com/watch?v=VIDEO_ID" --skill-dir ./check-module
-npx @sldgtr/video2skill lesson.vtt --format json
-npx @sldgtr/video2skill lesson.srt --format json --out recipe.json
-npx @sldgtr/video2skill clip.mp4 --frames --out ./clip-skill
-npx @sldgtr/video2skill lesson.vtt --format agents-md > runbook.md
+node bin/video2skill.mjs "https://www.youtube.com/watch?v=VIDEO_ID" --skill-dir ./check-module
+node bin/video2skill.mjs lesson.vtt --format json
+node bin/video2skill.mjs lesson.srt --format json --out recipe.json
+node bin/video2skill.mjs clip.mp4 --frames --out ./clip-skill
+node bin/video2skill.mjs lesson.vtt --format agents-md > runbook.md
 ```
 
 - **字幕**支持 WebVTT、SRT、YouTube JSON3 和 B 站 BCC，中英文保留原文。
@@ -53,8 +50,8 @@ npx @sldgtr/video2skill lesson.vtt --format agents-md > runbook.md
 ## 接入智能体
 
 ```sh
-npx @sldgtr/video2skill setup --agent codex
-npx @sldgtr/video2skill setup --agent codex --apply --skill
+node bin/video2skill.mjs setup --agent codex
+node bin/video2skill.mjs setup --agent codex --apply --skill
 ```
 
 第一条只预览路径和启动命令。加 `--apply` 会先在原文件旁边备份，再写入配置。`--skill` 同时安装[引导技能](./skills/video2skill/SKILL.md)。`--agent all` 针对下表六个默认位置。JSON 配置需符合严格 JSON 语法，Codex 同名条目冲突时需手动核对。回退时按输出恢复备份，仅移除本次新增的文件或条目。
@@ -68,7 +65,7 @@ npx @sldgtr/video2skill setup --agent codex --apply --skill
 | Windsurf | `windsurf` | `~/.codeium/windsurf/mcp_config.json` |
 | OpenCode | `opencode` | `~/.config/opencode/opencode.json` |
 
-自定义客户端可用 `npx -y @sldgtr/video2skill@1.0.0 mcp` 或安装后的 `video2skill-mcp`。源码入口为 `node bin/video2skill-mcp.mjs`，使用 MCP 2024-11-05 stdio。
+配置记录了 Node 和本仓库的绝对路径，请保留该目录。手动接入时，用 Node 启动 `bin/video2skill-mcp.mjs` 的绝对路径（stdio）。
 
 | 工具 | 参数 | 结果 |
 |---|---|---|

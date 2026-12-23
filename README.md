@@ -8,6 +8,8 @@
 
 Turn a tutorial into a SKILL.md and a machine-readable recipe. The compiler reads captions, chapters and descriptions, preserves timestamps and flags commands that need a second look. It uses Node.js 20+ built-ins and requires no API key.
 
+[Sample captions](examples/demo-tutorial.vtt) → [Generated SKILL.md](examples/demo-skill/SKILL.md) · [JSON recipe](examples/demo-skill/recipe.json)
+
 ## Run from source with Node.js 20+ (no npm install required)
 
 ~~~sh
@@ -16,11 +18,6 @@ cd video2skill
 node bin/video2skill.mjs --demo --out ./demo-skill
 ~~~
 
-## Run the demo via npm (use a fresh output directory)
-
-```sh
-npx @sldgtr/video2skill --demo --out ./demo-skill
-```
 
 Open `demo-skill/SKILL.md` and compare it with `demo-skill/recipe.json`. The bundled lesson checks a Node module before a commit. These lines come from the generated runbook.
 
@@ -31,16 +28,16 @@ Open `demo-skill/SKILL.md` and compare it with `demo-skill/recipe.json`. The bun
 6. ` node --test ` (8s)
 ```
 
-The demo uses no network after the package is available. From a checkout, run `node bin/video2skill.mjs --demo --out ./demo-skill` without installing anything. Use a fresh directory each time. The CLI refuses to overwrite generated files.
+The demo runs offline. Use a fresh output directory each time to avoid overwriting files.
 
 ## Bring a tutorial
 
 ```sh
-npx @sldgtr/video2skill "https://www.youtube.com/watch?v=VIDEO_ID" --skill-dir ./check-module
-npx @sldgtr/video2skill lesson.vtt --format json
-npx @sldgtr/video2skill lesson.srt --format json --out recipe.json
-npx @sldgtr/video2skill clip.mp4 --frames --out ./clip-skill
-npx @sldgtr/video2skill lesson.vtt --format agents-md > runbook.md
+node bin/video2skill.mjs "https://www.youtube.com/watch?v=VIDEO_ID" --skill-dir ./check-module
+node bin/video2skill.mjs lesson.vtt --format json
+node bin/video2skill.mjs lesson.srt --format json --out recipe.json
+node bin/video2skill.mjs clip.mp4 --frames --out ./clip-skill
+node bin/video2skill.mjs lesson.vtt --format agents-md > runbook.md
 ```
 
 - **Subtitles** – WebVTT, SRT, YouTube JSON3 and Bilibili BCC. English and Chinese cues are kept in their original language.
@@ -53,8 +50,8 @@ The default destination is `./video-skill`. Use a lowercase, hyphenated director
 ## Connect an agent
 
 ```sh
-npx @sldgtr/video2skill setup --agent codex
-npx @sldgtr/video2skill setup --agent codex --apply --skill
+node bin/video2skill.mjs setup --agent codex
+node bin/video2skill.mjs setup --agent codex --apply --skill
 ```
 
 The first command previews paths and the launch command. `--apply` backs up existing files beside the originals before changing them. `--skill` also installs the [guide](./skills/video2skill/SKILL.md). Use `--agent all` to target all six default locations. JSON configs must be strict JSON. A conflicting Codex entry needs manual review. To undo changes, restore each reported backup and remove only newly created entries or files.
@@ -68,7 +65,7 @@ The first command previews paths and the launch command. `--apply` backs up exis
 | Windsurf | `windsurf` | `~/.codeium/windsurf/mcp_config.json` |
 | OpenCode | `opencode` | `~/.config/opencode/opencode.json` |
 
-For a custom client, use `npx -y @sldgtr/video2skill@1.0.0 mcp` or the installed `video2skill-mcp` binary. From source, run `node bin/video2skill-mcp.mjs`. The stdio server speaks MCP 2024-11-05.
+Setup records absolute paths to Node and this checkout. Keep both in place. For a custom stdio client, run Node with the absolute path to `bin/video2skill-mcp.mjs`.
 
 | Tool | Arguments | Result |
 |---|---|---|

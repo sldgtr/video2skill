@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -12,13 +13,22 @@ const locations = {
   windsurf: ['.codeium/windsurf/mcp_config.json', '.codeium/windsurf/skills'],
   opencode: ['.config/opencode/opencode.json', '.config/opencode/skills']
 };
-const command = process.platform === 'win32' ? 'cmd' : 'npx';
-const args = [...(command === 'cmd' ? ['/d', '/c', 'npx'] : []), '-y', '@sldgtr/video2skill@1.0.0', 'mcp'];
+const command = process.execPath;
+const args = [fileURLToPath(new URL('../bin/video2skill.mjs', import.meta.url)), 'mcp'];
 
 function merge(agent, raw) {
   if (agent === 'codex') {
     const block = '[mcp_servers.video2skill]\ncommand = ' + JSON.stringify(command) + '\nargs = ' + JSON.stringify(args) + '\n';
     if (raw.includes(block)) return raw;
+    // Only replace a complete legacy stanza emitted by setup.
+    for (const [exe, prefix] of [['npx', []], ['cmd', ['/d', '/c', 'npx']]]) {
+      const argv = [...prefix, '-y', '@sldgtr/video2skill@1.0.0', 'mcp'];
+      const legacy = '[mcp_servers.video2skill]\ncommand = ' + JSON.stringify(exe) + '\nargs = ' + JSON.stringify(argv) + '\n';
+      const at = raw.indexOf(legacy);
+      if (at < 0 || (at && raw[at - 1] !== '\n')) continue;
+      const rest = raw.slice(at + legacy.length);
+      if (/^\s*(?:\[|$)/.test(rest)) return raw.slice(0, at) + block + rest;
+    }
     if (/^\s*\[\s*mcp_servers\s*\.\s*["']?video2skill\b/m.test(raw))
       throw new Error('Existing Codex video2skill entry differs. Review it manually.');
     return raw + (raw ? (raw.endsWith('\n') ? '\n' : '\n\n') : '') + block;

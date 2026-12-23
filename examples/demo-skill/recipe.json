@@ -1,0 +1,123 @@
+{
+  "id": "video-demo-09112cf8",
+  "schema": "VideoSkillRecipe",
+  "version": 1,
+  "name": "Check a Node.js module before committing",
+  "platform": "demo",
+  "sourceUrl": "examples/demo-tutorial.vtt",
+  "chapters": [
+    {
+      "title": "Check syntax",
+      "startSec": 0
+    },
+    {
+      "title": "Run the tests",
+      "startSec": 8
+    }
+  ],
+  "prerequisites": [
+    "node"
+  ],
+  "parameters": [],
+  "assets": {
+    "githubRepos": [],
+    "modelDownloads": [],
+    "comfyWorkflowUrls": []
+  },
+  "steps": [
+    {
+      "text": "Check syntax",
+      "command": null,
+      "timestampSec": 0,
+      "origin": "chapter",
+      "risks": [],
+      "requiresElevation": false,
+      "requiresConfirmation": false,
+      "id": 1,
+      "kind": "instruction",
+      "time": "00:00",
+      "weight": 12
+    },
+    {
+      "text": "Open a terminal in the project root.",
+      "command": null,
+      "timestampSec": 0,
+      "origin": "subtitle",
+      "risks": [],
+      "requiresElevation": false,
+      "requiresConfirmation": false,
+      "id": 2,
+      "kind": "instruction",
+      "time": "00:00",
+      "weight": 11
+    },
+    {
+      "text": "node --check index.mjs",
+      "command": "node --check index.mjs",
+      "timestampSec": 3,
+      "origin": "subtitle",
+      "risks": [],
+      "requiresElevation": false,
+      "requiresConfirmation": false,
+      "id": 3,
+      "kind": "verify",
+      "time": "00:03",
+      "weight": 22
+    },
+    {
+      "text": "Fix any syntax errors before continuing.",
+      "command": null,
+      "timestampSec": 6,
+      "origin": "subtitle",
+      "risks": [],
+      "requiresElevation": false,
+      "requiresConfirmation": false,
+      "id": 4,
+      "kind": "instruction",
+      "time": "00:06",
+      "weight": 11
+    },
+    {
+      "text": "Run the tests",
+      "command": null,
+      "timestampSec": 8,
+      "origin": "chapter",
+      "risks": [],
+      "requiresElevation": false,
+      "requiresConfirmation": false,
+      "id": 5,
+      "kind": "instruction",
+      "time": "00:08",
+      "weight": 11
+    },
+    {
+      "text": "node --test",
+      "command": "node --test",
+      "timestampSec": 8,
+      "origin": "subtitle",
+      "risks": [],
+      "requiresElevation": false,
+      "requiresConfirmation": false,
+      "id": 6,
+      "kind": "verify",
+      "time": "00:08",
+      "weight": 22
+    },
+    {
+      "text": "Verify that the report shows at least one test and zero failures.",
+      "command": null,
+      "timestampSec": 11,
+      "origin": "subtitle",
+      "risks": [],
+      "requiresElevation": false,
+      "requiresConfirmation": false,
+      "id": 7,
+      "kind": "instruction",
+      "time": "00:11",
+      "weight": 11
+    }
+  ],
+  "risk": "review",
+  "keyframes": [],
+  "warnings": []
+}

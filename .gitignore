@@ -1,6 +1,6 @@
 .tmp/
 .cache/
 video-skill/
-demo-skill/
+/demo-skill/
 *.tgz
 node_modules/

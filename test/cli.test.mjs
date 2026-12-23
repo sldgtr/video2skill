@@ -13,6 +13,10 @@ test('demo writes a complete bundle, stdout JSON and agents-md', async t => {
   const read = file => readFile(path.join(dest, file), 'utf8');
   assert.match(await read('SKILL.md'), /^---\nname: demo-skill/);
   const recipe = JSON.parse(cli('--demo','--format','json'));
+  for (const file of ['SKILL.md', 'recipe.json']) {
+    const published = await readFile(path.join('examples', 'demo-skill', file), 'utf8');
+    assert.equal(published.replaceAll('\r\n', '\n'), await read(file));
+  }
   assert.equal(recipe.schema, 'VideoSkillRecipe');
   assert.deepEqual(JSON.parse(await read('recipe.json')), recipe);
   assert.match(cli('examples/demo-tutorial.vtt','--format','agents-md'), /^## Tutorial runbook/);

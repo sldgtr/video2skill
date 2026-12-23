@@ -9,6 +9,10 @@ test('all six clients preview, preserve settings, back up and converge', async t
   t.after(() => rm(home, { recursive: true, force: true }));
   const options = { home, agent: 'all', skill: true };
   const preview = await setup(options);
+  assert.equal(preview.command, process.execPath);
+  assert.ok(path.isAbsolute(preview.args[0]));
+  assert.equal(path.basename(preview.args[0]), 'video2skill.mjs');
+  assert.equal(preview.args[1], 'mcp');
   assert.equal(preview.changes.length, 12);
   assert.deepEqual(await readdir(home), []);
   for (const { file } of preview.changes) {
@@ -36,4 +40,20 @@ test('malformed config aborts before writing any changes', async t => {
   await writeFile(path.join(home, '.claude.json'), '{');
   await assert.rejects(setup({ home, agent: 'all', apply: true }));
   assert.deepEqual(await readdir(home), ['.claude.json']);
+});
+
+test('Codex migrates only the generated legacy stanza and backs it up', async t => {
+  const home = await mkdtemp(path.resolve('legacy-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await mkdir(path.join(home, '.codex'));
+  const file = path.join(home, '.codex/config.toml');
+  const old = '[mcp_servers.video2skill]\ncommand = "npx"\nargs = ["-y","@sldgtr/video2skill@1.0.0","mcp"]\n';
+  const opts = { home, agent: 'codex', apply: true };
+  await writeFile(file, old + 'enabled = false\n');
+  await assert.rejects(setup(opts), /Review it manually/);
+  await writeFile(file, old);
+  const result = await setup(opts);
+  assert.equal(await readFile(result.changes[0].backup, 'utf8'), old);
+  assert.ok((await readFile(file, 'utf8')).includes(JSON.stringify(process.execPath)));
+  assert.deepEqual((await setup(opts)).changes, []);
 });
