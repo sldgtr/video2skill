@@ -1,1 +1,1 @@
-Reserve demo.gif for a short capture of the offline demo and its generated runbook. Avoid recording private paths.
+The demo records a local viewer running the CLI on the bundled captions and chapter metadata. It reveals the generated runbook one line at a time for readability. The CLI writes the files in one pass.

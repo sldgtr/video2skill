@@ -4,7 +4,7 @@
 
 [English](./README.md)
 
-![video2skill 终端与 MCP 实录演示](./assets/demo.gif)
+![离线命令行演示与实际生成的步骤](./assets/demo.gif)
 
 把视频教程里的字幕、章节和简介整理成一份 SKILL.md 和一份结构化配方，保留时间戳，把需要确认的高风险操作单独列出来。只用 Node.js 20+ 内置模块，无需 API 密钥。
 
