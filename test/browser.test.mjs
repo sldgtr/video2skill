@@ -26,3 +26,47 @@ test('browser rejects unsupported formats and missing cues', () => {
   assert.throws(() => compile('', 'srt'), /non-empty/);
   assert.throws(() => compile('WEBVTT\n\n', 'vtt'), /No timed captions/);
 });
+
+function pair(first, second, start = '03.500') {
+  return 'WEBVTT\n\n00:01.000 --> 00:03.000\n' + first +
+    '\n\n00:' + start + ' --> 00:25.000\n' + second;
+}
+
+test('flag a possible split syntax check without reconstructing the command', () => {
+  const text = pair('node --check', 'index.mjs');
+  const { recipe, markdown } = compile(text, 'vtt');
+  const cli = compileTranscript(text);
+  assert.deepEqual(recipe.steps, cli.steps);
+  assert.deepEqual(recipe.steps.map(s => [s.text, s.timestampSec, s.command]), [
+    ['node --check', 1, 'node --check'], ['index.mjs', 3.5, null]
+  ]);
+  assert.equal(recipe.risk, 'review');
+  assert.equal(recipe.steps[0].requiresConfirmation, false);
+  assert.deepEqual(recipe.steps[0].risks, []);
+  assert.match(recipe.steps[0].reviewNote, /Possible split command/);
+  assert.match(markdown, /Possible split command .*filename at 3\.5s/);
+  assert.match(renderSkill(cli, true), /Possible split command/);
+  assert.doesNotMatch(markdown, /node --check index\.mjs|\*\*STOP\*\*/);
+  assert.ok(compileTranscript(pair('$ node -c', './src/app.js')).steps[0].reviewNote);
+});
+
+test('a later split check keeps its own timing on a deduplicated step', () => {
+  const text = pair('node --check', 'Open the folder') +
+    '\n\n00:30.000 --> 00:32.000\nnode --check\n\n00:32.000 --> 00:34.000\nindex.js';
+  const { steps } = compileTranscript(text);
+  assert.equal(steps.filter(s => s.text === 'node --check').length, 1);
+  assert.equal(steps[0].timestampSec, 1);
+  assert.match(steps[0].reviewNote, /at 30s .*filename at 32s/);
+});
+
+test('skip distant captions, prose, complete checks and untimed notes', () => {
+  for (const text of [
+    pair('node --check', 'index.mjs', '20.000'),
+    pair('node --check', 'Now open index.mjs'),
+    pair('Try node --check', 'index.mjs'),
+    pair('node --check app.js', 'index.mjs'),
+    'node --check\nindex.mjs'
+  ]) {
+    assert.doesNotMatch(renderSkill(compileTranscript(text)), /Possible split command/);
+  }
+});

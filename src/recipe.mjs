@@ -80,6 +80,14 @@ export function classifyCommandKind(command, context = {}) {
   return 'run';
 }
 
+function possibleSplitCheck(cue, next) {
+  if (!next || !Number.isFinite(cue.endSec) || !Number.isFinite(next.startSec)) return false;
+  const gap = next.startSec - cue.endSec;
+  return gap >= 0 && gap <= 1
+    && /^(?:\$ |PS> |> )?node[ \t]+(?:--check|-c)$/.test(cue.text.trim())
+    && /^(?:\.{1,2}[\\/])?(?:[\w.-]+[\\/])*[\w.][\w.-]*\.[cm]?js$/i.test(next.text.trim());
+}
+
 export function buildRecipe({ source, key, info, subtitles = [], keyframes = [], extraction }) {
   const { title, description = '', chapters = [] } = info;
   const data = extraction || extractTutorialElements({ ...info, subtitles });
@@ -87,7 +95,8 @@ export function buildRecipe({ source, key, info, subtitles = [], keyframes = [],
   const seen = new Map();
   function add(text, timestampSec, origin, command = false) {
     const line = text.trim().replace(/^(?:\$ |PS> |>\s)/, '');
-    if (!line || seen.has(line)) return;
+    if (!line) return;
+    if (seen.has(line)) return seen.get(line);
     const elevation = detectElevation(line);
     const risks = hazards.filter(([, re]) => re.test(line)).map(([label]) => label);
     if (elevation.requiresElevation) risks.push(elevation.elevationCategory);
@@ -96,12 +105,20 @@ export function buildRecipe({ source, key, info, subtitles = [], keyframes = [],
     seen.set(line, { text: line, command: shell ? line : null, timestampSec, origin, risks,
       requiresElevation: elevation.requiresElevation || risks.includes('administrator privileges'),
       requiresConfirmation: risks.length > 0 });
+    return seen.get(line);
   }
   if (hazards.some(([, pattern]) => pattern.test(title)) || detectElevation(title).requiresElevation) add(title, null, 'title');
   for (const line of description.split(/\r?\n/)) add(line, null, 'description');
   for (const c of chapters) add(c.title, c.startSec, 'chapter');
-  for (const cue of subtitles) {
-    for (const line of cue.text.split(/\r?\n/)) add(line, cue.startSec, 'subtitle');
+  for (const [i, cue] of subtitles.entries()) {
+    const next = subtitles[i + 1];
+    const split = possibleSplitCheck(cue, next);
+    for (const line of cue.text.split(/\r?\n/)) {
+      const step = add(line, cue.startSec, 'subtitle');
+      if (split && step) {
+        step.reviewNote ??= 'Possible split command at ' + cue.startSec + 's — check the filename at ' + next.startSec + 's.';
+      }
+    }
   }
   for (const c of data.commands) {
     if (seen.has(c.command)) seen.get(c.command).command = c.command;
@@ -149,7 +166,8 @@ export function renderSkill(r, compact = false, name = 'video-tutorial') {
   lines.push('', '## Step-by-Step Runbook', '');
   const selected = compact ? r.steps.filter(s => s.command || s.origin === 'chapter') : r.steps;
   for (const step of (selected.length ? selected : r.steps)) lines.push(step.id + '. ' + (step.requiresConfirmation ? '**STOP** ' : '') +
-    quote(step.text) + (step.timestampSec == null ? '' : ' (' + step.timestampSec + 's)'));
+    quote(step.text) + (step.timestampSec == null ? '' : ' (' + step.timestampSec + 's)') +
+    (step.reviewNote ? ' **Review:** ' + quote(step.reviewNote) : ''));
   if (!r.steps.length) lines.push('No steps recovered. Request captions before proceeding.');
   for (const warning of r.warnings || []) lines.push('', '> ' + quote(warning));
   lines.push('', '## Safety & Privilege Review', '');

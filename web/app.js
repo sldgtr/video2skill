@@ -44,7 +44,8 @@ function render(raw) {
   for (const step of result.steps) {
     const row = document.createElement('div');
     row.className = 'row';
-    for (const [tag, text] of [['time',step.time],['span',step.text],['small',step.risks.join(' · ')]]) {
+    for (const [tag, text] of [['time',step.time],['span',step.text],['small',step.risks.join(' · ')],
+      ['small',step.reviewNote && 'Review: ' + step.reviewNote]]) {
       if (!text) continue;
       const field = document.createElement(tag);
       field.textContent = text;
