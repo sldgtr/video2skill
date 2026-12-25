@@ -4,3 +4,4 @@ video-skill/
 /demo-skill/
 *.tgz
 node_modules/
+/_site/

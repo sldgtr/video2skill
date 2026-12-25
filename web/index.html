@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<link rel="icon" href="icon.svg"><title>video2skill · Caption workbench</title>
+<meta name="description" content="Turn VTT and SRT subtitles into a timestamped SKILL.md in your browser. No uploads, API keys or command execution.">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header><strong><i aria-hidden="true">▶</i> video2skill</strong><a href="https://github.com/sldgtr/video2skill">GitHub ↗</a></header>
+<main>
+<h1>Tutorial captions <em>→</em> SKILL.md</h1>
+<p>Paste subtitles or open a file. Review each step before giving it to an agent.</p>
+<div class="studio">
+<section>
+<div class="bar"><label for="source">01 &nbsp; Captions</label><button id="sample">Load sample</button><button id="open">Open file ↑</button></div>
+<input hidden id="file" type="file" accept=".srt,.vtt,text/vtt">
+<textarea id="source" spellcheck="false" placeholder="Paste WebVTT or SRT subtitles here…" aria-describedby="notice"></textarea>
+<div class="bottom"><span id="format">VTT / SRT</span><button id="clear">Clear</button><button class="primary" id="build">Compile →</button></div>
+</section>
+<section class="output">
+<div class="bar"><b>02 &nbsp; Review</b><button id="steps" aria-pressed="true">Steps</button><button id="raw" aria-pressed="false">Markdown</button></div>
+<div id="result" tabindex="0" aria-label="Generated output">Loading the offline sample…</div>
+<div class="bottom"><span id="status" role="status"></span><button id="copy" disabled>Copy</button><button class="primary" id="save" disabled>↓ SKILL.md</button></div>
+</section>
+</div>
+<footer><span id="notice">Local processing · No caption uploads · No commands executed</span><a href="https://github.com/sldgtr/video2skill/issues/new/choose">Report a parsing issue ↗</a></footer>
+<p class="note">Risk flags are hints. Check for missing arguments, split commands and unsafe instructions. UTF-8 · up to 100 KB.</p>
+</main>
+</body>
+</html>

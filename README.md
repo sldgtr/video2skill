@@ -4,6 +4,8 @@
 
 [简体中文](./README.zh-CN.md)
 
+**[Try the browser demo](https://sldgtr.github.io/video2skill/)** · Paste VTT or SRT captions, inspect flagged steps and download SKILL.md. Captions stay in your browser. No sign-in or installation.
+
 ![Offline CLI demo with captions and generated steps](./assets/demo.gif)
 
 Turn a tutorial into a SKILL.md and a machine-readable recipe. The compiler reads captions, chapters and descriptions, preserves timestamps and flags commands that need a second look. It uses Node.js 20+ built-ins and requires no API key.

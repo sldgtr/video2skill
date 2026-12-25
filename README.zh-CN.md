@@ -4,6 +4,8 @@
 
 [English](./README.md)
 
+**[在线试用](https://sldgtr.github.io/video2skill/)** · 粘贴 VTT 或 SRT 字幕，检查风险提示并下载 SKILL.md。字幕只在浏览器本地处理，无需登录或安装。
+
 ![离线命令行演示与实际生成的步骤](./assets/demo.gif)
 
 把视频教程里的字幕、章节和简介整理成一份 SKILL.md 和一份结构化配方，保留时间戳，把需要确认的高风险操作单独列出来。只用 Node.js 20+ 内置模块，无需 API 密钥。
