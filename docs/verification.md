@@ -34,3 +34,7 @@ Documents must be UTF-8 and each file must fit within 32 MiB. Verification also 
 Use a stable local directory while verifying. A check is a snapshot, so changing files afterward invalidates the result.
 
 A pass confirms consistency of the supplied data. It cannot authenticate the original source, establish that a citation supports a model's interpretation, detect every unsafe command or prove a workflow succeeds. Compare the actions with their source passages, inspect any gaps and confirm risky operations explicitly before acting.
+
+Revised practice bundles also require `revised-source.md`. Verification checks the stored digest, recompiles the text with normalized line endings and compares the resulting source ID and steps. This detects disagreement inside the bundle. It does not authenticate who produced it.
+
+When a structured frame reading lists button labels, a simple English or Chinese click instruction using a different name is held for review. Quoted input values that combine separate lines can also be flagged. A matching label is still only an observation. Check the original video for mouse movement and the effect of each action.

@@ -168,6 +168,7 @@ test('launch a private CPU server per callback and reap it on success, failure a
   const children = await mockRuntime(t, home);
   const listeners = () => ['exit', 'SIGINT', 'SIGTERM', 'SIGHUP'].map(name => process.listenerCount(name));
   const before = listeners();
+  process.env.GGML_BACKEND_PATH = 'untrusted';
   const settings = await withManagedServer(async options => options);
   assert.equal(settings.provider, 'llama');
   assert.equal(settings.model, managedModel.id);
@@ -180,6 +181,8 @@ test('launch a private CPU server per callback and reap it on success, failure a
   assert.ok(args.includes('--offline') && args.includes('--no-webui'));
   assert.equal(options.env.LLAMA_API_KEY, settings.apiKey);
   assert.equal(options.env.OPENAI_API_KEY, undefined);
+  assert.equal(options.env.GGML_BACKEND_PATH, undefined);
+  assert.equal(args[args.indexOf('-ngl') + 1], '0');
   assert.ok(!args.includes(settings.apiKey));
   assert.ok(!options.shell && !options.detached && options.windowsHide);
   await assert.rejects(withManagedServer(async () => { throw new Error('test callback failed'); }), /test callback failed/);
@@ -189,4 +192,39 @@ test('launch a private CPU server per callback and reap it on success, failure a
   assert.equal(new Set(children.map(c => c.options.env.LLAMA_API_KEY)).size, 3);
   assert.ok(children.every(c => c.signalCode === 'SIGKILL'));
   assert.deepEqual(listeners(), before);
+});
+
+test('managed Vulkan is opt-in and accepts only the library bundled with the trusted Ollama executable',async t=>{
+  const { home } = await sandbox(t, (_, opts) => ({
+    status: opts.headers.Authorization === 'Bearer ' + children.at(-1).options.env.LLAMA_API_KEY ? 200 : 401,
+  }));
+  const children=await mockRuntime(t,home);
+  process.env.VIDEO2SKILL_OLLAMA_VULKAN='1';
+  process.env.GGML_BACKEND_PATH='untrusted';
+  process.env.LOCALAPPDATA=home;
+  await assert.rejects(withManagedServer(assert.fail),/Bundled Vulkan/);
+  assert.equal(children.length,0);
+  if (process.platform !== 'win32') return;
+  const lib=path.join(home,'Programs','Ollama','lib','ollama');
+  const dir=path.join(lib,'vulkan');
+  await fsp.mkdir(lib,{recursive:true});
+  const exe=path.join(lib,server);
+  await writeFile(exe,'test');
+  process.env.VIDEO2SKILL_LLAMA_SERVER=exe;
+  await assert.rejects(withManagedServer(assert.fail),/Bundled Vulkan/);
+  const file=path.join(dir,'ggml-vulkan.dll');
+  const other=path.join(home,'other');
+  await fsp.mkdir(other);
+  await writeFile(path.join(other,'ggml-vulkan.dll'),'test');
+  await symlink(other,dir,'junction');
+  await assert.rejects(withManagedServer(assert.fail),/Bundled Vulkan/);
+  await fsp.unlink(dir);
+  await fsp.mkdir(dir);
+  await writeFile(file,'test');
+  await withManagedServer(async()=>true);
+  assert.equal(children.length,1);
+  const {options,args}=children[0];
+  assert.equal(options.env.GGML_BACKEND_PATH,file);
+  assert.equal(args[args.indexOf('--device')+1],'Vulkan0');
+  assert.equal(args[args.indexOf('-ngl')+1],'99');
 });

@@ -1,4 +1,7 @@
+import { planSegments, coverageWarnings } from './segments.mjs';
+import { unconfirmedButton, unconfirmedInput } from './screen.mjs';
 import { constants } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { lstat, mkdtemp, open, realpath, rmdir, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -63,6 +66,14 @@ function labels(value) {
 function checkMetadata(recipe, warnings) {
   check(record(recipe) && recipe.schema === 'VideoSkillRecipe' && recipe.version === 1, 'Expected VideoSkillRecipe version 1.');
   check(text(recipe.id) && text(recipe.name) && text(recipe.platform), 'Missing recipe ID, name or platform.');
+  if (recipe.repair !== undefined) {
+    const r = recipe.repair;
+    check(record(r) && recipe.platform === 'article' && !recipe.workflow && !recipe.sourceUrl &&
+      text(r.originalId) && /^video-article-(?:notes|[a-f0-9]{8}|[a-f0-9]{16})$/.test(r.originalId) && recipe.id !== r.originalId &&
+      text(r.before) && /^S[1-9]\d{0,2}$/.test(r.before) && text(r.action) && /^mkdir [a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$/.test(r.action) &&
+      text(r.sourceSha256) && /^[a-f0-9]{64}$/.test(r.sourceSha256),
+      'Invalid source revision record.');
+  }
   check(recipe.sourceUrl == null || text(recipe.sourceUrl), 'Invalid source URL or path.');
   check(Array.isArray(recipe.chapters) && recipe.chapters.every(c => record(c) && text(c.title) && seconds(c.startSec)),
     'Invalid chapter title or timestamp.');
@@ -156,6 +167,9 @@ function checkWorkflow(recipe, warnings) {
     if (frame.observation && labels(frame.observation).length) frameRisks.add(frame.observation);
   }
   if (frames.length) warnings.push('Compare sampled frames and their descriptions with the original video.');
+  const plan = planSegments(recipe);
+  check(isDeepStrictEqual(plan, recipe.segments), 'Segment boundaries or references differ from the evidence.');
+  const bySegment = new Map((plan || []).map(segment => [segment.id, new Set(segment.refs)]));
   const workflow = recipe.workflow;
   if (workflow === undefined) {
     check(recipe.steps.length, 'No source steps or grounded visual workflow to verify.');
@@ -164,28 +178,42 @@ function checkWorkflow(recipe, warnings) {
   check(record(workflow) && text(workflow.goal) && strings(workflow.hazards), 'Invalid workflow goal or hazard list.');
   check(Array.isArray(workflow.steps) && workflow.steps.length, 'No grounded workflow actions.');
   const hazards = new Set(workflow.hazards);
+  if (plan) {
+    check(Array.isArray(workflow.segmentGoals) && workflow.segmentGoals.length === plan.length &&
+      workflow.segmentGoals.every((entry,i) => record(entry) && entry.id === plan[i].id && text(entry.goal)),
+      'Invalid segment goals.');
+    for (const item of workflow.segmentGoals)
+      if (labels(item.goal).length) check(hazards.has(item.goal), 'Missing segment goal risk.');
+  } else check(workflow.segmentGoals === undefined, 'Unexpected segment goals.');
   if (labels(workflow.goal).length) check(hazards.has(workflow.goal), 'Missing model goal risk.');
   for (const observation of frameRisks) check(hazards.has(observation), 'Missing frame observation risk.');
   let citedFrame = false;
   for (const section of ['requirements', 'steps', 'checks', 'gaps']) {
     const rows = workflow[section];
-    check(Array.isArray(rows) && rows.length <= 100, 'Invalid workflow ' + section + '.');
+    check(Array.isArray(rows) && rows.length <= 100 * (plan?.length || 1), 'Invalid workflow ' + section + '.');
     for (const row of rows) {
       check(record(row) && text(row.text) && typeof row.requiresConfirmation === 'boolean', 'Invalid workflow item.');
       check(strings(row.refs) && row.refs.length && row.refs.length <= 50 && new Set(row.refs).size === row.refs.length
         && row.refs.every(ref => evidence.has(ref)),
         'Missing or unknown workflow evidence reference.');
+      if (plan) {
+        const scope = bySegment.get(row.segmentId);
+        check(scope && row.refs.every(ref => scope.has(ref)), 'Workflow cites evidence outside its segment.');
+      } else check(row.segmentId === undefined, 'Unexpected segment reference.');
       const cited = row.refs.map(ref => evidence.get(ref));
       for (const ref of row.refs) {
         if (!ref.startsWith('F')) continue;
         check(text(evidence.get(ref).observation), 'Frame reference is missing its observation.');
         citedFrame = true;
       }
-      const danger = labels(row.text).length || unsupportedNumbers(row.text, cited).length || cited.some(e => e.risks?.length || frameRisks.has(e.observation));
+      const unsupported = unconfirmedButton(row.text,cited) || unconfirmedInput(row.text,cited);
+      if (section === 'steps') check(!unsupported,'Unconfirmed control or input belongs in open questions.');
+      const danger = (section === 'gaps' && unsupported) || labels(row.text).length || unsupportedNumbers(row.text, cited).length || cited.some(e => e.risks?.length || frameRisks.has(e.observation));
       check(!danger || row.requiresConfirmation, 'A model action lost its risk confirmation.');
       check(!row.requiresConfirmation || hazards.has(row.text), 'A model action is missing from the hazard list.');
     }
   }
+  warnings.push(...coverageWarnings(recipe, workflow));
   if (!recipe.steps.length) {
     check(citedFrame, 'A silent workflow needs visual evidence.');
     warnings.push('Visual evidence only. No transcript steps were available.');
@@ -289,6 +317,18 @@ async function inspectBundle(value, original) {
     check(normalized === renderSkill(recipe, false, studioExport ? 'video-tutorial' : name).replace(/\r\n/g, '\n'),
       'SKILL.md differs from the current renderer for this recipe and directory name.');
     if (studioExport) report.warnings.push('Studio default name. Use a video-tutorial folder or align the skill name before installing.');
+    if (recipe.repair && original === undefined) {
+      stage = 'Cannot read or verify revised-source.md.';
+      const source = (await readChecked(dir,'revised-source.md')).replace(/\r\n/g,'\n');
+      check(createHash('sha256').update(source).digest('hex') === recipe.repair.sourceSha256,
+        'revised-source.md differs from the saved revision.');
+      const {prepareSource} = await import('./run.mjs');
+      const {recipe:rebuilt} = await prepareSource(null,{text:source,article:true,title:recipe.name,focus:'full'});
+      check(recipe.id === rebuilt.id && isDeepStrictEqual(recipe.steps, JSON.parse(JSON.stringify(rebuilt.steps))),
+        'Recompiled revised-source.md does not match the saved recipe.');
+    } else if (recipe.repair) {
+      report.warnings.push('Rehearsal omits revised-source.md. Verify the saved revision directory after export.');
+    }
     stage = 'Cannot read a referenced keyframe.';
     if (original === undefined) await checkFrames(dir, recipe.keyframes);
     else if (recipe.keyframes.length) report.warnings.push('Rehearsal checked frame paths only. Verify actual frame files after export.');

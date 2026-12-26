@@ -80,3 +80,20 @@ test('Studio sends just the brief to a loopback fixture, then rehearses the exac
   assert.notEqual(result.data.id,data.id);
   assert.equal((await post('rehearse',{id:result.data.id})).data.ok,true);
 });
+
+test('practice revision uses only the current preview, leaves the original intact, and checks consent',async t=>{
+  const {post}=await session(t);
+  const {readFile}=await import('node:fs/promises');
+  const text=await readFile('examples/practice/repair.md','utf8');
+  const {data:{id}}=await post('prepare',{kind:'article',text});
+  assert.equal((await post('practice-repair',{id},{'X-Video2Skill':'wrong'})).status,403);
+  assert.equal((await post('practice',{id})).data.status,'failed');
+  const {data:copy}=await post('practice-repair',{id,action:'mkdir untrusted'});
+  assert.equal(copy.practice.status,'passed');
+  assert.equal(copy.action,'mkdir demo');
+  assert.doesNotMatch(copy.text,/untrusted/);
+  assert.equal((await post('practice',{id})).data.status,'failed');
+  const other=await post('prepare',{kind:'article',text:'# A different source\nSelect a language.'});
+  assert.equal((await post('practice-repair',{id})).status,400);
+  assert.equal((await post('practice-repair',{id:other.data.id})).status,400);
+});

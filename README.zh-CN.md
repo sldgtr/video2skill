@@ -38,6 +38,20 @@ node bin/video2skill.mjs --demo --out ./demo-skill
 
 示例完全离线。每次请用新目录，已有文件不会被覆盖。
 
+## 用当前源码学一遍教程
+
+下面的命令适用于 `1.2.0-rc.1` 候选版源码。上面的 v1.1.0 下载包不含这些功能。
+
+~~~sh
+node bin/video2skill.mjs learn examples/workflow-article.md --mode host --out first-lesson
+node bin/video2skill.mjs verify first-lesson
+node bin/video2skill.mjs learn examples/practice/pass.md --mode host --practice --out copy-check
+~~~
+
+`learn` 能接收[文章、字幕、本机视频和公开直链](docs/learn.md)，根据[画面变化和字幕](docs/frames.md)选取截图，[按章节整理](docs/segments.md)后保留时间和来源。纯画面视频需要 FFmpeg 和[本地视觉模型](docs/managed.md)。[受控验证](docs/practice.md)只在临时目录里检查支持的文件操作，不运行教程脚本。
+
+[13 秒工作台实录](assets/source-practice.gif)用的是[漏建目录的教程](examples/practice/repair.md)。原版复制失败，修订版先补建目录，再核对两个文件，验证通过后可单独下载。
+
 ## 本机工作台
 
 克隆后在项目目录执行 **`npm run studio`** 或 `node bin/video2skill.mjs studio --open`。无需 npm install。点右上角“中文”切换，按 Ctrl+C 停止。自动打开模式在一小时无接口活动后退出。只在本机使用，不要分享终端中的私有链接。
@@ -80,7 +94,7 @@ node bin/video2skill.mjs lesson.vtt --format agents-md > runbook.md
 - **字幕**支持 WebVTT、SRT、YouTube JSON3 和 B 站 BCC，中英文保留原文。
 - **本地视频**支持 MP4、MKV、MOV、WebM。把 `clip.vtt` 或 `clip.en.srt` 放到 `clip.mp4` 旁边。缺少字幕时可选本地语音识别或语音接口。模型权重需另外下载。
 - **视频链接**优先从 PATH 调用 yt-dlp，可用于 B 站、Vimeo 等站点。未安装时，YouTube 会自动尝试公开页面和字幕轨，总超时 15 秒。遇到登录或同意页可能失败。能读到元数据但没有字幕时，程序会给出警告。
-- **关键帧**需要显式加 `--frames` 并安装 ffmpeg。远程视频由 yt-dlp 下载低清副本，纯 HTTP 回退会跳过抽帧。
+- **关键帧**需要显式加 `--frames` 并安装 ffmpeg。支持的视频平台由 yt-dlp 下载，平台的纯 HTTP 回退会跳过抽帧。视频文件直链走内置下载器，上限 512 MiB。
 
 默认输出到 `./video-skill`，建议目录名用小写英文和连字符，方便匹配技能名。json 和 agents-md 默认写到标准输出，可用 `--out` 指定文件。审阅后再将片段贴进 AGENTS.md 或 CLAUDE.md。
 
@@ -102,10 +116,14 @@ node bin/video2skill.mjs setup --agent codex --apply --skill
 | Windsurf | `windsurf` | `~/.codeium/windsurf/mcp_config.json` |
 | OpenCode | `opencode` | `~/.config/opencode/opencode.json` |
 
+Antigravity CLI 和 DeepSeek Harness 分别指定 `--agent antigravity` 和 `--agent dsh`。桌面端与命令行的配置差异、本地模型开关及回退方式见[客户端指南](docs/clients.md)。接入后可以直接说 **“学一下 tutorial.mp4，保留每一步的设置、时间和依据，先给我审核。”**
+
 配置记录了 Node 和本仓库的绝对路径，请保留该目录。手动接入时，用 Node 启动 `bin/video2skill-mcp.mjs` 的绝对路径（stdio）。
 
 | 工具 | 参数 | 结果 |
 |---|---|---|
+| `learn_tutorial` | `source`，可选 `goal`、`kind`、`outDir` | 返回带出处的草稿材料或任务票据。可用 `practice` 验证支持的原始操作。 |
+| `learn_result` | `ticket`，可选 `page`、`waitSeconds` | 在原会话中取回处理结果或下一章。 |
 | `inspect_video_tutorial` | `source` | 只读预览标题、章节、工具和风险。远程 yt-dlp 预览仅检查元数据。 |
 | `video_to_skill` | `source`、可选 `outDir` | 手册、结构化步骤和风险清单。写入范围限服务工作目录内。 |
 | `compile_transcript_to_skill` | `text`、可选 `title` | 在内存中编译粘贴的笔记或带时间戳的字幕。 |

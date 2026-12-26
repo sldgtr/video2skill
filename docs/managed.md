@@ -20,4 +20,10 @@ The `models` command reports the weights and the runtime separately. The pull in
 node bin/video2skill.mjs tutorial.mp4 --provider managed --vision --frame-count 3 --out ./video-review
 ```
 
-The CPU server runs on a temporary loopback port with a new key for each review. It reads the sampled frames, uses their observations to draft the workflow, then stops. Local inference needs no cloud account or network download. Compare the draft with the original frames before following any instructions.
+By default the CPU server runs on a temporary loopback port with a new key for each review. It reads the sampled frames, uses their observations to draft the workflow, then stops. Local inference needs no cloud account or network download. Compare the draft with the original frames before following any instructions.
+
+## Optional Windows acceleration
+
+If the Windows Ollama installation under `%LOCALAPPDATA%` includes its own Vulkan backend and you have confirmed that `Vulkan0` is usable, set `VIDEO2SKILL_OLLAMA_VULKAN=1` for the process launching the CLI, studio or MCP server. Unset it to use the CPU defaults. No driver or backend is installed by video2skill.
+
+The opt-in selects only the matching `vulkan/ggml-vulkan.dll` next to the trusted Ollama runtime. An incompatible runtime or missing library stops the request. The setting cannot come from a tutorial or an MCP tool argument. Different backends may read the same frame differently. Check the actual frame before using a numeric value. See [llama.cpp server options](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) and [backend loading](https://github.com/ggml-org/llama.cpp/blob/master/ggml/src/ggml-backend-reg.cpp).

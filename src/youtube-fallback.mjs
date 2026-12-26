@@ -19,7 +19,7 @@ function playerData(html) {
   throw new Error('YouTube did not expose public player data. Try yt-dlp or a subtitle file.');
 }
 
-export async function fetchYouTube(input, { fetchImpl = fetch, timeoutMs = 15000 } = {}) {
+export async function fetchYouTube(input, { fetchImpl = fetch, timeoutMs = 15000, preserveCues = false } = {}) {
   const source = parseVideoSource(input);
   if (source.platform !== 'youtube') throw new Error('Expected a YouTube URL.');
   const signal = AbortSignal.timeout(timeoutMs);
@@ -47,7 +47,7 @@ export async function fetchYouTube(input, { fetchImpl = fetch, timeoutMs = 15000
         if (url.protocol !== 'https:' || !/(^|\.)youtube\.com$/i.test(url.hostname) || url.port) continue;
         url.searchParams.set('fmt', format);
         const body = await get(url);
-        const cues = parseSubtitle(body, { format: body.trimStart().startsWith('{') ? 'json3' : format });
+        const cues = parseSubtitle(body, { preserveCues, format: body.trimStart().startsWith('{') ? 'json3' : format });
         if (cues.length) return { info, cues };
       } catch { if (signal.aborted) return { info, cues: [] }; }
     }

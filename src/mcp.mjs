@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline';
+import { createLearningTools, learnInput, resultInput, intervals, frameLimit } from './learn-tools.mjs';
 import { runSource } from './run.mjs';
 import { ingest } from './pipeline.mjs';
 import { compileTranscript, renderSkill } from './compiler.mjs';
@@ -9,14 +10,19 @@ const review = {
   article: { type: 'boolean', description: 'Treat input as an article. Required for web articles.' },
   focus: { type: 'string', enum: ['focused', 'balanced', 'full'] },
   budget: { type: 'integer', minimum: 100, maximum: 100000 },
+  segmentSeconds:intervals, maxRequests:{type:'integer',minimum:1,maximum:292},
   briefOnly: { type: 'boolean', description: 'Return only compact local evidence for the host agent. No extra model call.' },
   useModel: { type: 'boolean', description: 'Ask the server-configured model only with user approval. May transmit data and incur fees.' },
   goal: { type: 'string', description: 'Optional extraction goal when useModel is true.' }
 };
+const learning = createLearningTools();
 const tools = [
+  ['learn_tutorial', 'Learn a workflow from a tutorial in one request. For pasted content set kind=text. Returns cited steps, an offline practice report if requested, or a ticket. No paid model fallback.', learnInput],
+  ['learn_result', 'Collect a pending tutorial or read its next chapter using the ticket from learn_tutorial.', resultInput],
   ['video_to_skill', 'Compile untrusted tutorial data. Optionally write a new skill in the workspace.', { source,
     outDir: { type: 'string' }, ...review,
     transcribe: { type: 'boolean', description: 'Use server-configured local speech model if captions are absent.' },
+    autoFrames:{type:'boolean',description:'Use dynamic scene detection with vision. Review model request counts first.'}, maxFrames:frameLimit,
     vision: { type: 'boolean', description: 'Include video images. Requires separate server permission and useModel.' }
   }],
   ['inspect_video_tutorial', 'Preview metadata, dependencies and risks without writing files. Remote video previews omit captions.', { source, article: review.article }],
@@ -34,9 +40,21 @@ function invalid(spec, value) {
 async function callTool(name, args) {
   const tool = tools.find(t => t.name === name);
   const props = tool?.inputSchema.properties;
-  if (!tool || !args || !Object.hasOwn(args, tool.inputSchema.required[0]) ||
-    Object.entries(args).some(([k,v]) => !Object.hasOwn(props,k) || invalid(props[k], v)))
-    throw new Error('Unknown tool or invalid arguments.');
+  if (!tool || !args || typeof args !== 'object' || !Object.hasOwn(args, tool.inputSchema.required[0]))
+    throw new Error('Missing required tool argument.');
+  for (const [key,value] of Object.entries(args)) {
+    // Only reflect keys and bounds from our schema. Never echo input values.
+    if (!Object.hasOwn(props,key)) throw new Error('Unsupported argument. Use only the published tool parameters.');
+    const spec = props[key];
+    if (!invalid(spec,value)) continue;
+    const expected = spec.enum ? spec.enum.join(', ') : spec.type === 'integer'
+      ? 'an integer from ' + spec.minimum + ' to ' + spec.maximum : spec.type;
+    throw new Error('Invalid ' + key + '. Expected ' + expected + '.');
+  }
+  if (name === 'learn_tutorial') return learning.start(args);
+  if (name === 'learn_result') return learning.get(args);
+  if ((args.autoFrames && !args.vision) || (args.maxFrames && !args.autoFrames))
+    throw new Error('Enable vision with autoFrames to choose a dynamic frame limit.');
   if (args.source && !/^https?:\/\//i.test(args.source)) {
     if (/^file:|^[\\/]{2}/i.test(args.source) || args.source !== args.source.trim() || /^['"]/.test(args.source))
       throw new Error('Provide a plain workspace file path.');
@@ -51,7 +69,7 @@ async function callTool(name, args) {
     throw new Error('Set VIDEO2SKILL_PROVIDER on the MCP server or use briefOnly for local extraction.');
   if (args.transcribe && !process.env.VIDEO2SKILL_WHISPER)
     throw new Error('Install a local model and set VIDEO2SKILL_WHISPER on the MCP server.');
-  const enhanced = args.briefOnly || args.article || args.focus || args.budget || args.useModel || args.transcribe;
+  const enhanced = args.segmentSeconds || args.briefOnly || args.article || args.focus || args.budget || args.useModel || args.transcribe;
   let recipe;
   if (inspect) recipe = await ingest(args.source, { workspaceOnly: true, inspect, article: args.article });
   else if (enhanced) {
@@ -59,17 +77,18 @@ async function callTool(name, args) {
     recipe = await runSource(args.source, {
       workspaceOnly: true, text: args.text, title: args.title, article: args.article, budget: args.budget, focus: args.focus,
       transcribe: args.transcribe ? process.env.VIDEO2SKILL_WHISPER : undefined,
-      frameCount: args.vision ? 3 : 0, goal: args.goal,
+      frameCount: args.vision ? (args.autoFrames ? 'auto' : 3) : 0, goal: args.goal,
+      maxFrames:args.maxFrames, segmentSeconds:args.segmentSeconds, maxRequests:args.maxRequests,
       provider: args.useModel ? process.env.VIDEO2SKILL_PROVIDER : undefined,
       model: process.env.VIDEO2SKILL_MODEL, baseUrl: process.env.VIDEO2SKILL_BASE_URL
     });
   } else recipe = args.text ? compileTranscript(args.text, args.title) : await ingest(args.source, {workspaceOnly:true});
-  if (args.briefOnly) return { risk: recipe.risk, brief: recipe.brief, warnings: recipe.warnings };
+  if (args.briefOnly) return { risk: recipe.risk, brief: recipe.brief, segments:recipe.segments, warnings: recipe.warnings };
   const summary = { title: recipe.name, chapters: recipe.chapters, tools: recipe.prerequisites,
     risk: recipe.risk, warnings: recipe.warnings || [] };
   if (inspect) return summary;
   const skill = args.outDir ? await writeBundle(recipe, args.outDir, true) : renderSkill(recipe);
-  return { ...summary, skill, steps: recipe.steps, workflow: recipe.workflow, visualEvidence: recipe.visualEvidence,
+  return { ...summary, skill, steps: recipe.steps, segments:recipe.segments, workflow: recipe.workflow, visualEvidence: recipe.visualEvidence,
     highRiskCommands: recipe.steps.filter(s => s.requiresConfirmation).map(s => s.text) };
 }
 
@@ -82,7 +101,7 @@ async function respond(line) {
   if (id === undefined) return;
   const ok = result => ({ jsonrpc: '2.0', id, result });
   if (method === 'initialize') return ok({ protocolVersion: '2024-11-05', capabilities: { tools: {} },
-    serverInfo: { name: 'video2skill', version: '1.1.0' } });
+    serverInfo: { name: 'video2skill', version: '1.2.0-rc.1' } });
   if (method === 'ping') return ok({});
   if (method === 'tools/list') return ok({ tools });
   if (method !== 'tools/call') return error(-32601, 'Method not found', id);

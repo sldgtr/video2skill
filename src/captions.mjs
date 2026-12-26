@@ -36,11 +36,11 @@ function subtitlePayload(text, stripTags) {
   return decodeEntities(value);
 }
 
-export function cleanSubtitleText(text, { stripTags = true } = {}) {
+export function cleanSubtitleText(text, { stripTags = true, preserveCues = false } = {}) {
   const lines = subtitlePayload(text, stripTags)
     .split('\n')
     // Spaces inside a quoted filename belong to the filename.
-    .map(line => /^(["']).*\.[cm]?js\1$/i.test(line.trim())
+    .map(line => preserveCues || /^(["']).*\.[cm]?js\1$/i.test(line.trim())
       ? line.trim() : line.replace(/[ \t\u00a0]+/g, ' ').trim())
     .filter((line) => line.length > 0);
   return lines.join('\n');
@@ -67,7 +67,7 @@ function splitBlocks(content) {
     .filter((lines) => lines.some((line) => line.trim().length > 0));
 }
 
-function parseBlockCues(content, { vtt }) {
+function parseBlockCues(content, vtt, options) {
   const cues = [];
   for (const rawLines of splitBlocks(content)) {
     const lines = rawLines.map((line) => line.trimEnd());
@@ -88,15 +88,15 @@ function parseBlockCues(content, { vtt }) {
     const text = subtitlePayload(rawLines.slice(timingIndex + 1).join('\n').replace(/\n$/, ''), true);
     cues.push({ startSec, endSec: Math.max(endSec, startSec), text });
   }
-  return normalizeCues(cues);
+  return normalizeCues(cues, options);
 }
 
-export function parseVtt(content) {
-  return parseBlockCues(String(content ?? ''), { vtt: true });
+export function parseVtt(content, options) {
+  return parseBlockCues(String(content ?? ''), true, options);
 }
 
-export function parseSrt(content) {
-  return parseBlockCues(String(content ?? ''), { vtt: false });
+export function parseSrt(content, options) {
+  return parseBlockCues(String(content ?? ''), false, options);
 }
 
 function squash(text) {
@@ -107,19 +107,22 @@ function normalizeCueTextKey(text) {
   return squash(text).toLowerCase().replace(/[\s.,!?;:，。！？；：、]+/g, ' ').trim();
 }
 
-export function normalizeCues(cues) {
+export function normalizeCues(cues, { preserveCues = false } = {}) {
   const prepared = [];
   for (const cue of Array.isArray(cues) ? cues : []) {
     if (!cue) continue;
     const startSec = Number(cue.startSec);
     const endRaw = Number(cue.endSec);
-    const text = cleanSubtitleText(cue.text, { stripTags: false });
+    // Parsers already decoded entities. Preserve the spelling of commands
+    // and skip the legacy rolling-caption merge in evidence mode.
+    const text = preserveCues ? String(cue.text ?? '').trim() : cleanSubtitleText(cue.text, { stripTags: false });
     if (!Number.isFinite(startSec) || startSec < 0) continue;
     if (!text) continue;
     const endSec = Number.isFinite(endRaw) && endRaw > startSec ? endRaw : startSec + 0.5;
     prepared.push({ startSec: round3(startSec), endSec: round3(endSec), text, rawText: cue.text });
   }
-  prepared.sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
+  prepared.sort((a, b) => a.startSec - b.startSec || (preserveCues ? 0 : a.endSec - b.endSec));
+  if (preserveCues) return prepared.map(publicCue);
 
   const result = [];
   for (const cue of prepared) {
@@ -173,6 +176,9 @@ export function normalizeCues(cues) {
 
   // Keep original spacing available to the matcher without serializing every
   // unfiltered payload in subtitle exports.
-  return result.map(({ startSec, endSec, text, rawText }) =>
-    Object.defineProperty({ startSec, endSec, text }, 'rawText', { value: rawText }));
+  return result.map(publicCue);
+}
+
+function publicCue({ startSec, endSec, text, rawText }) {
+  return Object.defineProperty({ startSec, endSec, text }, 'rawText', { value: rawText });
 }

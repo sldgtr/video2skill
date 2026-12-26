@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { isDirectMediaUrl } from './article-fetch.mjs';
 import { tmpdir } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
@@ -12,6 +13,8 @@ import { MAX_TEXT_BYTES, prepareSource } from './run.mjs';
 import { renderSkill } from './recipe.mjs';
 import { catalog, install } from './model-catalog.mjs';
 import { speechModels } from './speech.mjs';
+import { requestCount, screenChanges } from './segments.mjs';
+import { practice } from './practice.mjs';
 import { reason } from './workflow.mjs';
 import { rehearse, verifyRecipe } from './verify.mjs';
 
@@ -55,8 +58,11 @@ function options(input, video) {
   const { transcribe, language, focus, budget, frameCount } = input;
   if (transcribe && !speechModels.some(m => m.id === transcribe)) throw new Error('Choose an installed speech model.');
   const result = { focus, budget: Number(budget ?? 6000) };
+  if (input.segmentSeconds != null && input.segmentSeconds !== '')
+    result.segmentSeconds = Number(input.segmentSeconds);
   if (!video) return result;
-  return { ...result, transcribe: transcribe || undefined, language: language || 'auto', frameCount: Number(frameCount || 0) };
+  return { ...result, transcribe: transcribe || undefined, language: language || 'auto', frameCount: frameCount === 'auto' ? 'auto' : Number(frameCount || 0),
+    maxFrames: frameCount === 'auto' ? Number(input.maxFrames || 18) : undefined };
 }
 
 async function prepare(input) {
@@ -70,9 +76,11 @@ async function prepare(input) {
   if (kind === 'articleUrl') return prepareSource(text, { ...opts, article: true, publicDns: input.publicDns === true });
   if (kind === 'videoUrl') {
     const url = new URL(text);
+    const direct = isDirectMediaUrl(url.href);
     if (url.username || url.password || url.port ||
-        !/(^|\.)(?:youtube\.com|youtube-nocookie\.com|youtu\.be|bilibili\.com|b23\.tv|bili2233\.cn|vimeo\.com)$/i.test(url.hostname))
-      throw new Error('Use a public YouTube, Bilibili or Vimeo link, or open a local video.');
+        !direct && !/(^|\.)(?:youtube\.com|youtube-nocookie\.com|youtu\.be|bilibili\.com|b23\.tv|bili2233\.cn|vimeo\.com)$/i.test(url.hostname))
+      throw new Error('Use a public YouTube, Bilibili, Vimeo or direct video link, or open a local video.');
+    if (direct) opts.publicDns = input.publicDns === true;
     if (input.speechApi) opts.speechApi = speechSettings(input.speechApi);
     return prepareSource(url.href, opts);
   }
@@ -105,7 +113,7 @@ async function upload(req, searchParams, speechApi) {
 }
 
 function preview({id,recipe,images}) {
-  return {id, recipe, images, markdown: renderSkill(recipe), report: verifyRecipe(recipe)};
+  return {id, recipe, images, possibleChanges:screenChanges(recipe.visualEvidence), requestCount:requestCount(recipe), markdown: renderSkill(recipe), report: verifyRecipe(recipe)};
 }
 
 // One source in memory per local session. Each replacement invalidates its
@@ -139,7 +147,8 @@ export async function startStudio({idleMs = 0} = {}) {
       lastUse = Date.now();
       if (url.pathname === '/api/catalog') {
         const sample = await readFile(new URL('../examples/workflow-article.md', import.meta.url),'utf8');
-        return send(res,200,{ ...await catalog(), sample });
+        const practiceSample = await readFile(new URL('../examples/practice/pass.md', import.meta.url),'utf8');
+        return send(res,200,{ ...await catalog(), sample, practiceSample });
       }
       if (busy) return send(res,409,{error:'An operation is still running. Wait for it to finish.'});
       busy = acquired = true;
@@ -165,6 +174,17 @@ export async function startStudio({idleMs = 0} = {}) {
       }
       const input = await json(req);
       if (url.pathname === '/api/install') return send(res,200,await install(input.id));
+      if (url.pathname === '/api/practice') {
+        if (!current || current.id !== input.id) throw new Error('Preview the current source again.');
+        return send(res,200,await practice(current.reviewed || current.recipe));
+      }
+      if (url.pathname === '/api/practice-repair') {
+        if (!current || current.id !== input.id) throw new Error('Preview the current source again.');
+        // Accept no suggested command, folder, Markdown or report from the browser.
+        // Rebuild the copy from the retained source and validate it in isolation.
+        const {prepareRepair} = await import('./practice-export.mjs');
+        return send(res,200,await prepareRepair(current.reviewed || current.recipe));
+      }
       if (url.pathname === '/api/rehearse') {
         if (!current || current.id !== input.id) throw new Error('Preview the current source again.');
         return send(res,200,await rehearse(current.reviewed || current.recipe));
@@ -177,6 +197,8 @@ export async function startStudio({idleMs = 0} = {}) {
         // Passing an explicit empty key disables ambient CLI credentials.
         if (provider !== 'managed' && input.approved !== true)
           throw new Error('Approve the model destination before sending.');
+        if (current.recipe.segments && input.maxRequests !== requestCount(current.recipe))
+          throw new Error('Review the number of model requests before starting this segmented workflow.');
         const recipe = await reason(current.recipe,current.images,{ provider,model,baseUrl,apiKey:apiKey || '',goal });
         current.reviewed = recipe;
         current.id = nonce();

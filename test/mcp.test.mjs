@@ -20,7 +20,8 @@ for (const entry of [['bin/video2skill.mjs','mcp'], ['bin/video2skill-mcp.mjs']]
     assert.equal(bad.error.code, -32700);
     assert.deepEqual(out.map(r => r.id), [0,1,2,3,4,5,6,7]);
     assert.equal(out[0].result.protocolVersion, '2024-11-05');
-    assert.equal(out[1].result.tools.length, 3);
+    assert.deepEqual(out[1].result.tools.map(t=>t.name).sort(),
+      ['compile_transcript_to_skill','inspect_video_tutorial','learn_result','learn_tutorial','video_to_skill']);
     const payload = i => JSON.parse(out[i].result.content[0].text);
     assert.deepEqual(payload(2).highRiskCommands, ['sudo true']);
     assert.ok(payload(3).tools.includes('node'));
@@ -50,4 +51,18 @@ test('MCP prepares an article for the host and refuses tool-supplied credentials
   assert.match(first.brief.evidence.at(-1).text,/Never run/);
   for(const result of results.slice(1,7)) assert.ok(result.isError);
   assert.ok(JSON.parse(results[7].content[0].text).brief.evidence.length);
+});
+
+test('learning time budget accepts common waits and explains invalid schema fields privately',()=>{
+  const requests=[{waitSeconds:30},{waitSeconds:200},{focus:'private-value'},{'private-key':'private-value'}].map((extra,i)=>
+    JSON.stringify({jsonrpc:'2.0',method:'tools/call',id:i,params:{name:'learn_tutorial',
+      arguments:{source:'Click Save.',kind:'text',mode:'host',...extra}}}));
+  const res=spawnSync(process.execPath,['bin/video2skill-mcp.mjs'],{encoding:'utf8',input:requests.join('\n')+'\n'});
+  assert.equal(res.status,0);
+  assert.doesNotMatch(res.stdout,/private-value|private-key/);
+  const values=res.stdout.trim().split('\n').map(s=>JSON.parse(s).result.content[0].text);
+  assert.equal(JSON.parse(values[0]).status,'ready');
+  assert.match(values[1],/waitSeconds.*0 to 60/);
+  assert.match(values[2],/focus.*balanced/);
+  assert.match(values[3],/Unsupported argument/);
 });

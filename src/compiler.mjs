@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { parseVideoSource } from './url-parser.mjs';
 import path from 'node:path';
 import { buildRecipe } from './recipe.mjs';
-import { parseSubtitle } from './subtitle-parser.mjs';
+import { parseSubtitle, timedJsonFormat } from './subtitle-parser.mjs';
 
 export { formatTime, normalizeWeights, classifyCommandKind, renderSkill } from './recipe.mjs';
 
@@ -25,7 +25,9 @@ export function compileRecipe({ sourceUrl, source = parseVideoSource(sourceUrl),
 
 export function compileTranscript(text, title = 'Tutorial notes', {preserveCues = false} = {}) {
   if (typeof text !== 'string' || !text.trim()) throw new Error('Expected non-empty transcript text.');
-  const subtitles = /^\s*WEBVTT\b/i.test(text) || /^\s*(?:\d+:)?\d{2}:\d{2}[.,]\d{1,3}\s*-->\s*(?:\d+:)?\d{2}:\d{2}[.,]\d{1,3}/m.test(text) ? parseSubtitle(text) :
+  const timedText = /^\s*WEBVTT\b/i.test(text) || /^\s*(?:\d+:)?\d{2}:\d{2}[.,]\d{1,3}\s*-->\s*(?:\d+:)?\d{2}:\d{2}[.,]\d{1,3}/m.test(text);
+  const timedJson = preserveCues && timedJsonFormat(text);
+  const subtitles = timedText || timedJson ? parseSubtitle(text, { preserveCues }) :
     text.split(/\r?\n/).map(text => ({ text, startSec: null }));
   return compileRecipe({ source: { platform: 'transcript' }, info: { title }, subtitles, preserveCues });
 }

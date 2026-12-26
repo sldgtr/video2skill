@@ -38,6 +38,20 @@ Open `demo-skill/SKILL.md` and compare it with `demo-skill/recipe.json`. The bun
 
 The demo runs offline. Use a fresh output directory each time to avoid overwriting files.
 
+## Learn a tutorial from this checkout
+
+The `1.2.0-rc.1` source includes the commands below. The linked v1.1.0 ZIP predates them.
+
+~~~sh
+node bin/video2skill.mjs learn examples/workflow-article.md --mode host --out first-lesson
+node bin/video2skill.mjs verify first-lesson
+node bin/video2skill.mjs learn examples/practice/pass.md --mode host --practice --out copy-check
+~~~
+
+Try a [local video or public link](docs/learn.md) with `learn`. It follows [changes on screen](docs/frames.md) and [groups evidence by chapter](docs/segments.md). A short clip may have no captions. To read the screen, install FFmpeg and the [local vision model](docs/managed.md). The [practice check](docs/practice.md) uses fixed file operations in temporary storage. It never launches a tutorial script.
+
+[Watch a 13-second recording](assets/source-practice.gif) of the [missing-directory example](examples/practice/repair.md). The original fails at the copy. The revised tutorial creates the directory first, passes the same comparison and downloads separately.
+
 ## Local studio
 
 After cloning, run **`npm run studio`** or `node bin/video2skill.mjs studio --open`. No npm install. Switch between English and Chinese. Open an article, subtitles, a video or a public URL. Inspect the shorter brief and warnings before you send anything to a model. You can export without a key.
@@ -73,7 +87,7 @@ node bin/video2skill.mjs lesson.vtt --format agents-md > runbook.md
 - **Subtitles** – WebVTT, SRT, YouTube JSON3 and Bilibili BCC. English and Chinese cues are kept in their original language.
 - **Local video** – Put `clip.vtt` or `clip.en.srt` beside `clip.mp4`. MKV, MOV and WebM also work. When no captions exist, opt in to local speech with `--transcribe small`. Add `--vision --provider managed` to read selected screens. Model weights are separate downloads.
 - **URLs** – Install yt-dlp on PATH for Bilibili, Vimeo and other supported sites. When yt-dlp is missing, YouTube links use Node fetch with a 15-second budget. Consent screens, private videos and unavailable caption tracks can limit results. Missing captions produce a warning and a metadata-only draft when metadata is available.
-- **Frames** – Opt in with `--frames`. This requires ffmpeg and downloads a low-resolution copy for remote input using yt-dlp. The HTTP fallback skips frames.
+- **Frames** – Opt in with `--frames`. This requires ffmpeg and uses yt-dlp for supported video platforms. Direct video file links use the built-in downloader (512 MiB limit). The HTTP fallback skips frames.
 
 The default destination is `./video-skill`. Use a lowercase, hyphenated directory name for a matching skill name. JSON and agents-md go to stdout unless you pass `--out`. Review the Markdown fragment before pasting it into AGENTS.md or CLAUDE.md.
 
@@ -95,10 +109,14 @@ The first command previews paths and the launch command. `--apply` backs up exis
 | Windsurf | `windsurf` | `~/.codeium/windsurf/mcp_config.json` |
 | OpenCode | `opencode` | `~/.config/opencode/opencode.json` |
 
+For Antigravity CLI and DeepSeek Harness, choose `--agent antigravity` or `--agent dsh` explicitly. [Client setup and rollback](docs/clients.md) covers the desktop profile distinction and optional local model flags. After connecting, try asking **“Learn tutorial.mp4 and keep the settings, timestamps and evidence for review.”**
+
 Setup records absolute paths to Node and this checkout. Keep both in place. For a custom stdio client, run Node with the absolute path to `bin/video2skill-mcp.mjs`.
 
 | Tool | Arguments | Result |
 |---|---|---|
+| `learn_tutorial` | `source`, optional `goal`, `kind` and `outDir` | Cited draft material or a ticket for a longer job. Optional `practice` exercises supported source operations. |
+| `learn_result` | `ticket`, optional `page` and `waitSeconds` | Retrieve a pending result or another chapter in the same session. |
 | `inspect_video_tutorial` | `source` | Read-only title, chapters, tools and risk estimate. Remote yt-dlp previews use metadata only. |
 | `video_to_skill` | `source`, optional `outDir` | Markdown, structured steps and high-risk lines. Optional output stays under the server working directory. |
 | `compile_transcript_to_skill` | `text`, optional `title` | Compile pasted notes or timed captions in memory. |

@@ -1,4 +1,5 @@
 import { classifyBlock, distill, extractArticle } from './article.mjs';
+import { windows } from './segments.mjs';
 import { buildRecipe } from './recipe.mjs';
 import { extractTutorialElements } from './extractor.mjs';
 
@@ -18,6 +19,10 @@ export function compileArticle(text, options = {}) {
 export function redact(text) {
   return text.replace(/-----BEGIN [^\r\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\r\n]*PRIVATE KEY-----|$)/g, '[REDACTED]')
     .replace(/\b(?:sk-[\w-]{12,}|gh[pousr]_[\w-]{15,}|github_pat_[\w-]{15,}|AKIA[A-Z0-9]{16}|AIza[\w-]{30,})\b/g, '[REDACTED]')
+    // A Cookie header can contain arbitrary names, including quoted values.
+    // Mask the pairs before processing individual fields in URLs and JSON.
+    .replace(/(\b(?:set-)?cookie[ \t]*[:=][ \t]*)[\w.-]+[ \t]*=[ \t]*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s;'"]*)(?:;[ \t]*[\w.-]+[ \t]*=[ \t]*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s;'"]*))*/gi, '$1[REDACTED]')
+    .replace(/(\b(?:set-cookie|cookie|(?:php|j)?sess(?:ion)?[_-]?id|(?:[\w]+[_-])?session|(?:x-)?[cx]srf(?:[_-]?(?:token|id))?)["']?[ \t]*[:=][ \t]*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s&,;"']+)/gi, '$1[REDACTED]')
     .replace(/(https?:\/\/)[^/\s@]+@/gi, '$1[REDACTED]@')
     .replace(/(\b(?:bearer|basic)\s+)[^\s"',;]+/gi, '$1[REDACTED]')
     .replace(/((?:\b[\w-]{0,64}(?:api[_-]?key|secret|password|passwd|token|authorization|credential|signature))["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s&,;]+)/gi, '$1[REDACTED]');
@@ -36,7 +41,7 @@ export function unsupportedNumbers(text, cited) {
   return [...new Set(proposed.filter(n => !visible.has(n)))];
 }
 
-export function prepareBrief(recipe, { focus = 'balanced', budget = 6000 } = {}) {
+export function prepareBrief(recipe, { focus = 'balanced', budget = 6000, segmentSeconds } = {}) {
   if (!['focused', 'balanced', 'full'].includes(focus)) throw new Error('Choose focused, balanced or full.');
   if (!Number.isSafeInteger(budget) || budget < 100 || budget > 100000) throw new Error('Budget must be 100–100000 characters.');
   const blocks = recipe.steps.map(step => ({
@@ -49,9 +54,14 @@ export function prepareBrief(recipe, { focus = 'balanced', budget = 6000 } = {})
   // Mark multi-line keys before selection. A filtered header must never
   // leave the following body exposed. Err on the side of masking whole blocks.
   const hidden = new Set();
-  let inside = false;
+  let inside = false, pendingValue = false, cookieList = false;
   for (const block of blocks) {
-    if (inside) hidden.add(block);
+    // Inspect neighbours before focus, budget and chapter filtering. A header
+    // or assignment can end one caption while the value begins the next.
+    const continued = cookieList && /^[\w.-]+[ \t]*=/.test(block.text.trimStart());
+    if (inside || pendingValue || continued) hidden.add(block);
+    pendingValue = /\b(?:set-cookie|cookie|session(?:[_-]?id)?|[cx]srf(?:[_-]?token)?)["']?\s*[:=]\s*["']?\s*$/i.test(block.text);
+    cookieList = (continued || /\b(?:set-)?cookie\s*[:=]/i.test(block.text)) && (pendingValue || /;\s*$/.test(block.text));
     for (const match of block.text.matchAll(/-----(BEGIN|END) [A-Z0-9 ]{0,50}PRIVATE KEY-----/gi)) {
       hidden.add(block);
       inside = match[1].toUpperCase() === 'BEGIN';
@@ -59,24 +69,42 @@ export function prepareBrief(recipe, { focus = 'balanced', budget = 6000 } = {})
   }
   const mandatory = new Set(distill(blocks, {budget:0}).blocks);
   const core = b => b && (b.kind !== 'prose' || mandatory.has(b));
-  const relevant = blocks.filter((b, i) => focus === 'full' || core(b) ||
-    (focus === 'balanced' && (core(blocks[i+1]) || core(blocks[i-1]))));
+  const segmented = segmentSeconds !== undefined;
+  const groups = segmented ? windows(recipe, blocks, segmentSeconds) : [blocks];
   const inputChars = blocks.reduce((n, b) => n + b.text.length, 0);
-  const selected = distill(relevant.length ? relevant : blocks, { budget });
-  const warnings = [...selected.warnings];
-  const skipped = relevant.length ? blocks.length - relevant.length : 0;
+  const warnings = [];
+  let skipped = 0;
+  const selected = groups.flatMap(group => {
+    const relevant = group.filter((b, i) => focus === 'full' || core(b) ||
+      (focus === 'balanced' && (core(group[i+1]) || core(group[i-1]))));
+    const usable = segmented ? relevant.some(b => b.kind !== 'heading') : relevant.length;
+    const pool = usable ? relevant : group;
+    skipped += group.length - pool.length;
+    // Budget is enforced on complete, masked passages by planSegments.
+    // A global top-N would starve late chapters and discard repeated actions.
+    if (segmented) {
+      const keep = new Set(distill(pool, { budget: Number.MAX_SAFE_INTEGER }).blocks);
+      return pool.filter(b => mandatory.has(b) || keep.has(b));
+    }
+    const choice = distill(pool, { budget });
+    warnings.push(...choice.warnings);
+    return choice.blocks;
+  });
+  if (segmented && selected.length + skipped < blocks.length) {
+    warnings.push('Omitted ' + (blocks.length - selected.length - skipped) + ' repeated or non-instructional passages. Check the original for missing context.');
+  }
   if (skipped) warnings.push('Filtered ' + skipped + ' background passages. Original steps remain available.');
-  if (!selected.blocks.length && blocks.length) {
+  if (!selected.length && blocks.length) {
     warnings.push('No complete passage fits. Increase the character budget before asking a model.');
   }
   let redacted = 0;
-  const evidence = selected.blocks.map(b => {
+  const evidence = selected.map(b => {
     const text = hidden.has(b) ? '[REDACTED]' : redact(b.text);
     if (text !== b.text) redacted++;
     return { ...b, text };
   });
   if (redacted) warnings.push('Masked possible secrets in ' + redacted + ' passages. Review text and images before sending.');
-  return { focus, budget, evidence, warnings, stats: {
+  return { focus, budget, ...(segmented && { segmentSeconds }), evidence, warnings, stats: {
     inputChars, outputChars: evidence.reduce((n,b) => n + b.text.length, 0),
     omitted: blocks.length - evidence.length, redacted
   } };
