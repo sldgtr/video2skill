@@ -8,7 +8,11 @@
 
 **[在线试用](https://sldgtr.github.io/video2skill/)** · 粘贴文章、VTT 或 SRT 字幕，查看精简内容、检查风险提示并下载 SKILL.md。文本只在浏览器本地处理，无需登录或安装。
 
-![离线命令行演示与实际生成的步骤](./assets/demo.gif)
+**[下载 v1.1.0](https://github.com/sldgtr/video2skill/releases/tag/v1.1.0)** · 解压后用 Node.js 20+ 执行 `node bin/video2skill.mjs studio --open`。
+
+![本机工作台从无声录屏中读取选项和数值](./assets/studio-result.png)
+
+[这段 12 秒实录](https://github.com/sldgtr/video2skill/releases/download/v1.1.0/silent-studio.mp4)没有音轨和字幕。用本地 Qwen3-VL 2B 读取[第 6.18 秒的画面](./assets/silent-input.png)，能读出录屏里的 `Focused` 和 `450`。单张截图不能证明点击顺序，操作步骤还得对照原视频核实。[复测步骤](docs/silent-demo.md)
 
 把教程文章、字幕或视频整理成可复用的工作流，附原文行号或时间戳。基础提取离线可用。需要时可以加上本地转写、画面识别和模型推理。
 
@@ -54,6 +58,14 @@ node bin/video2skill.mjs verify ./review
 ~~~
 
 MCP 里给 `compile_transcript_to_skill` 传 `text`、`article: true`、`briefOnly: true` 即可精简后交给当前智能体，无需再配一个模型。网页文章用 `video_to_skill` 的 `source` 和 `article: true`。本机输入输出须在服务工作目录内。模型推理、语音与画面默认关闭，需服务端配置并在调用时选择。[配置说明](docs/workflow.md) · [本地转写](docs/speech.md) · [语音 API](docs/speech-api.md) · [本地视觉](docs/managed.md) · [验证范围](docs/verification.md)
+
+## 命令跨了两条字幕怎么办
+
+`node --check` 和下一条字幕中的相对 JS 文件名相隔不超过一秒时，会标出疑似断行。带空格的路径需要用成对引号包住。点击工作台中的步骤编号，可对照解码后的原始字幕和解析出的文件名，JSON 中对应 `continuation.path`。
+
+部分命令如果引号、反引号未闭合，或末尾有未转义的续行反斜杠，即使停顿超过一秒也会提示。两条字幕分别保留，程序不会拼接或执行命令。[试用样例](examples/split-check.vtt) · [感谢 OBSIDIAN Studio 的建议](https://dev.to/obsidianstudio/comment/41kn6)
+
+![离线命令行演示与实际生成的步骤](./assets/demo.gif)
 
 ## 换成自己的教程
 

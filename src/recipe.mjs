@@ -95,12 +95,67 @@ export function classifyCommandKind(command, context = {}) {
   return 'run';
 }
 
-function possibleSplitCheck(cue, next) {
-  if (!next || !Number.isFinite(cue.endSec) || !Number.isFinite(next.startSec)) return false;
-  const gap = next.startSec - cue.endSec;
-  return gap >= 0 && gap <= 1
-    && /^(?:\$ |PS> |> )?node[ \t]+(?:--check|-c)$/.test(cue.text.trim())
-    && /^(?:\.{1,2}[\\/])?(?:[\w.-]+[\\/])*[\w.][\w.-]*\.[cm]?js$/i.test(next.text.trim());
+function checkPath(cue) {
+  const raw = cue.rawText ?? cue.text;
+  if (typeof raw !== 'string' || /[\r\n]/.test(raw)) return;
+  const token = raw.trim();
+  const quoted = /^(["'])(.+)\1$/u.exec(token);
+  if (!quoted) {
+    if (/^(?:\.{1,2}[\\/])?(?:[\w.-]+[\\/])*[\w.][\w.-]*\.[cm]?js$/i.test(token))
+      return { raw, parsed: token };
+    return;
+  }
+  // One literal relative operand. No expansions, escaped syntax or extra flags.
+  const parsed = quoted[2];
+  const parts = parsed.replace(/^\.\//, '').split('/');
+  if (!/\.[cm]?js$/i.test(parsed) || parts.some(part =>
+    !/^[\p{L}\p{N}_.][\p{L}\p{N}\p{M}_. -]*$/u.test(part) ||
+    part === '.' || part === '..' || part.endsWith(' '))) return;
+  return { raw, parsed };
+}
+
+function unfinishedCommand(line) {
+  const command = line.replace(/^(?:\$ |PS> |> )/, '').replace(/^sudo\s+/, '');
+  if (!startsCommand.test(command)) return;
+  // "Go", "Make" and "Code" also start ordinary sentences. Require a
+  // command-shaped operand, recognizable subcommand or explicit prompt.
+  if (command === line) {
+    const operand = /^[a-z0-9]+\s+(?:[-"'\x60\\]|\.\.?\/|https?:\/\/|\S+\.(?:[cm]?js|py|sh)\s)/.test(command);
+    const tool = /^(?:echo|cd|mkdir|touch|cp|mv|curl|wget|chmod|export|ffmpeg)\s/.test(command);
+    const subcommand = /^(?:git|npm|pnpm|yarn|docker|go|cargo|pip3?)\s+(?:commit|clone|add|run|build|install|test|push|pull|exec)\b/.test(command);
+    if (!operand && !tool && !subcommand) return;
+  }
+  let quote = '';
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (ch === '\\' && quote !== "'") {
+      if (++i === command.length && !quote && !/(?:^|\s)(?:[A-Za-z]:\\|\\\\[^\\\s])\S*$/.test(command))
+        return 'trailing-backslash';
+    } else if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '#' && /\s/.test(command[i - 1])) {
+      break;
+    } else if (/["'\x60]/.test(ch) && /[\s=(]/.test(command[i - 1])) {
+      quote = ch;
+    }
+  }
+  if (quote) return quote === "'" ? 'single-quote' : quote === '"' ? 'double-quote' : 'backtick';
+}
+
+function possibleContinuation(cue, next) {
+  if (!next || ![cue.startSec, cue.endSec, next.startSec].every(Number.isFinite)
+    || next.startSec < cue.endSec || /[\r\n]/.test(cue.text)) return;
+  const timing = { startSec: cue.startSec, nextStartSec: next.startSec };
+  const line = cue.text.trim();
+  if (/^(?:\$ |PS> |> )?node[ \t]+(?:--check|-c)$/.test(line)) {
+    if (next.startSec - cue.endSec > 1) return;
+    const path = checkPath(next);
+    if (path) return { ...timing, reason: 'node-check', path };
+    return;
+  }
+  const reason = unfinishedCommand(line);
+  if (reason === 'trailing-backslash' && !String(cue.rawText ?? cue.text).endsWith('\\')) return;
+  if (reason) return { ...timing, reason };
 }
 
 export function buildRecipe({ source, key, info, subtitles = [], keyframes = [], extraction, blocks, preserveCues = false }) {
@@ -134,11 +189,13 @@ export function buildRecipe({ source, key, info, subtitles = [], keyframes = [],
   }
   for (const [i, cue] of subtitles.entries()) {
     const next = subtitles[i + 1];
-    const split = possibleSplitCheck(cue, next);
+    const continuation = possibleContinuation(cue, next);
     for (const line of cue.text.split(/\r?\n/)) {
       const step = add(line, cue.startSec, 'subtitle');
-      if (split && step) {
-        step.reviewNote ??= 'Possible split command at ' + cue.startSec + 's — check the filename at ' + next.startSec + 's.';
+      if (continuation && step && !step.reviewNote) {
+        step.continuation = continuation;
+        const target = continuation.path ? 'filename' : 'next cue';
+        step.reviewNote = 'Possible split command at ' + cue.startSec + 's — check the ' + target + ' at ' + next.startSec + 's.';
       }
     }
   }

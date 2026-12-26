@@ -23,6 +23,19 @@ export function redact(text) {
     .replace(/((?:\b[\w-]{0,64}(?:api[_-]?key|secret|password|passwd|token|authorization|credential|signature))["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s&,;]+)/gi, '$1[REDACTED]');
 }
 
+// Check literal numeric settings only. This is not a semantic fact checker.
+// Deliberately do not use source IDs, timecodes or the user's goal as evidence.
+function quantities(text) {
+  return text.replace(/^\s*\d+[.)]\s+/, '').match(/(?<![a-zA-Z0-9_])[-+]?\d+(?:\.\d+)?(?:%|％)?/g) || [];
+}
+
+export function unsupportedNumbers(text, cited) {
+  const proposed = quantities(text);
+  if (!proposed.length) return [];
+  const visible = new Set(cited.flatMap(e => quantities(e.text ?? e.observation ?? '')));
+  return [...new Set(proposed.filter(n => !visible.has(n)))];
+}
+
 export function prepareBrief(recipe, { focus = 'balanced', budget = 6000 } = {}) {
   if (!['focused', 'balanced', 'full'].includes(focus)) throw new Error('Choose focused, balanced or full.');
   if (!Number.isSafeInteger(budget) || budget < 100 || budget > 100000) throw new Error('Budget must be 100–100000 characters.');

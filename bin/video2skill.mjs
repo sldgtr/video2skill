@@ -38,7 +38,7 @@ async function main(args) {
   if (args[0] === 'mcp') return (await import('../src/mcp.mjs')).serve();
   if (args[0] === 'setup') return (await import('../src/setup.mjs')).setupCli(args.slice(1));
   if (!args.length || args.includes('--help') || args.includes('-h')) return console.log(usage);
-  if (args[0] === '--version') return console.log('1.0.0');
+  if (args[0] === '--version') return console.log('1.1.0');
   if (args[0] === 'studio') {
     const open = args[1] === '--open';
     if (args.length > (open ? 2 : 1)) throw new Error('Usage: studio [--open]');

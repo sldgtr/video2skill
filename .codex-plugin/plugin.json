@@ -1,6 +1,6 @@
 {
   "name": "video2skill",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Turn articles, videos and captions into reviewable workflows with source references.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json"

@@ -17,7 +17,7 @@ function decodeEntities(text) {
     .replace(/&amp;/gi, '&');
 }
 
-export function cleanSubtitleText(text, { stripTags = true } = {}) {
+function subtitlePayload(text, stripTags) {
   let value = String(text ?? '').replace(/\r\n?/g, '\n');
   if (stripTags) {
     value = value.replace(VTT_TAG_RE, '');
@@ -33,10 +33,15 @@ export function cleanSubtitleText(text, { stripTags = true } = {}) {
       return looksLikePlaceholder ? tag : '';
     });
   }
-  value = decodeEntities(value);
-  const lines = value
+  return decodeEntities(value);
+}
+
+export function cleanSubtitleText(text, { stripTags = true } = {}) {
+  const lines = subtitlePayload(text, stripTags)
     .split('\n')
-    .map((line) => line.replace(/[ \t\u00a0]+/g, ' ').trim())
+    // Spaces inside a quoted filename belong to the filename.
+    .map(line => /^(["']).*\.[cm]?js\1$/i.test(line.trim())
+      ? line.trim() : line.replace(/[ \t\u00a0]+/g, ' ').trim())
     .filter((line) => line.length > 0);
   return lines.join('\n');
 }
@@ -80,9 +85,7 @@ function parseBlockCues(content, { vtt }) {
     const startSec = parseTimestamp(timingMatch[1]);
     const endSec = parseTimestamp(timingMatch[2]);
     if (startSec === null || endSec === null) continue;
-    const payload = lines.slice(timingIndex + 1).join('\n');
-    const text = cleanSubtitleText(payload, { stripTags: true });
-    if (!text) continue;
+    const text = subtitlePayload(rawLines.slice(timingIndex + 1).join('\n').replace(/\n$/, ''), true);
     cues.push({ startSec, endSec: Math.max(endSec, startSec), text });
   }
   return normalizeCues(cues);
@@ -114,7 +117,7 @@ export function normalizeCues(cues) {
     if (!Number.isFinite(startSec) || startSec < 0) continue;
     if (!text) continue;
     const endSec = Number.isFinite(endRaw) && endRaw > startSec ? endRaw : startSec + 0.5;
-    prepared.push({ startSec: round3(startSec), endSec: round3(endSec), text });
+    prepared.push({ startSec: round3(startSec), endSec: round3(endSec), text, rawText: cue.text });
   }
   prepared.sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
 
@@ -146,6 +149,7 @@ export function normalizeCues(cues) {
       }
       if ((overlaps || nearlyAdjacent) && key.includes(prevKey)) {
         prev.text = cue.text;
+        prev.rawText = cue.rawText;
         prev.startSec = round3(Math.min(prev.startSec, cue.startSec));
         prev.endSec = round3(Math.max(prev.endSec, cue.endSec));
         merged = true;
@@ -154,6 +158,7 @@ export function normalizeCues(cues) {
 
       if (overlaps) {
         prev.text = `${prev.text}\n${cue.text}`;
+        prev.rawText = prev.text;
         prev.endSec = round3(Math.max(prev.endSec, cue.endSec));
         merged = true;
         break;
@@ -162,13 +167,12 @@ export function normalizeCues(cues) {
       break;
     }
     if (!merged) {
-      result.push({ startSec: cue.startSec, endSec: cue.endSec, text: cue.text });
+      result.push(cue);
     }
   }
 
-  return result.map((cue) => ({
-    startSec: round3(cue.startSec),
-    endSec: round3(cue.endSec),
-    text: cue.text,
-  }));
+  // Keep original spacing available to the matcher without serializing every
+  // unfiltered payload in subtitle exports.
+  return result.map(({ startSec, endSec, text, rawText }) =>
+    Object.defineProperty({ startSec, endSec, text }, 'rawText', { value: rawText }));
 }

@@ -3,7 +3,7 @@ import { lstat, mkdtemp, open, realpath, rmdir, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual, types } from 'node:util';
-import { prepareBrief } from './brief.mjs';
+import { prepareBrief, unsupportedNumbers } from './brief.mjs';
 import { detectElevation } from './extractor.mjs';
 import { writeBundle } from './output.mjs';
 import { classifyCommandKind, formatTime, renderSkill, riskLabels, withinScanLimit } from './recipe.mjs';
@@ -181,7 +181,7 @@ function checkWorkflow(recipe, warnings) {
         check(text(evidence.get(ref).observation), 'Frame reference is missing its observation.');
         citedFrame = true;
       }
-      const danger = labels(row.text).length || cited.some(e => e.risks?.length || frameRisks.has(e.observation));
+      const danger = labels(row.text).length || unsupportedNumbers(row.text, cited).length || cited.some(e => e.risks?.length || frameRisks.has(e.observation));
       check(!danger || row.requiresConfirmation, 'A model action lost its risk confirmation.');
       check(!row.requiresConfirmation || hazards.has(row.text), 'A model action is missing from the hazard list.');
     }

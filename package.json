@@ -1,6 +1,6 @@
 {
   "name": "@sldgtr/video2skill",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Turn articles, video, speech and captions into reviewable workflows with source references.",
   "license": "MIT",
   "type": "module",
@@ -48,6 +48,8 @@
     "skills",
     ".claude-plugin/plugin.json",
     "assets/demo.gif",
+    "assets/studio-result.png",
+    "assets/silent-input.png",
     ".codex-plugin/plugin.json",
     ".mcp.json",
     "README.zh-CN.md",

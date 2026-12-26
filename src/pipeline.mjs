@@ -112,20 +112,28 @@ export async function ingest(input, options = {}) {
       videoPath = await runner.downloadVideo(source.sourceUrl, { dir: await scratch() });
     }
     if (needsAudio) {
-      if (options.speechApi) {
-        const transcribe = options.transcribeApi || (await import('./speech-api.mjs')).transcribeApi;
-        subtitles = await transcribe({ ...options.speechApi, videoPath, language: options.language });
-        if (subtitles.some(cue => cue.startSec == null)) {
-          // Sorting a mixture of timed and untimed cues would reorder actions.
-          subtitles = subtitles.map(cue => ({...cue, startSec:null, endSec:null}));
-          warnings.push('Speech API returned untimed text. Preserved recording order without timestamps.');
+      try {
+        if (options.speechApi) {
+          const transcribe = options.transcribeApi || (await import('./speech-api.mjs')).transcribeApi;
+          subtitles = await transcribe({ ...options.speechApi, videoPath, language: options.language });
+          if (subtitles.some(cue => cue.startSec == null)) {
+            // Sorting a mixture of timed and untimed cues would reorder actions.
+            subtitles = subtitles.map(cue => ({...cue, startSec:null, endSec:null}));
+            warnings.push('Speech API returned untimed text. Preserved recording order without timestamps.');
+          }
+        } else {
+          subtitles = await (options.transcribeLocal || transcribeLocal)({
+            videoPath, model: options.transcribe, language: options.language
+          });
         }
-      } else {
-        subtitles = await (options.transcribeLocal || transcribeLocal)({
-          videoPath, model: options.transcribe, language: options.language
-        });
+        speech = true;
+      } catch (error) {
+        // No audio is a legitimate screen recording. Do not suppress download,
+        // permission, model, or billing errors, or silently switch providers.
+        if (!options.capture || !/^(?:Local speech recognition failed: )?(?:No speech detected\b|No audio track found\b|The video has no audio track\.)/i.test(error.message))
+          throw error;
+        warnings.push('No speech found. Review the sampled frames against the video.');
       }
-      speech = true;
     }
     if (!subtitles.length) warnings.push('No captions read. Transcript steps and risk review cover metadata only.');
     const extraction = extractTutorialElements({ ...info, subtitles });

@@ -34,6 +34,15 @@ test('inspect reads only metadata and caption failures clean up scratch space', 
   assert.deepEqual(await readdir(tempDir), []);
 });
 
+test('keep signed retrieval URLs out of exported video source metadata', async () => {
+  const source = 'https://vimeo.com/123?token=PRIVATE_EXAMPLE&dl=1#private';
+  const recipe = await ingest(source, { inspect: true, runner: { fetchInfo: async url => {
+    assert.equal(url, source);
+    return {title:'Private lesson'};
+  }}});
+  assert.equal(recipe.sourceUrl,'https://vimeo.com/123');
+});
+
 test('frame export creates its parent but will not reuse the frame folder', async t=>{
   const dir=await mkdtemp(path.resolve('media-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

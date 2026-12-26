@@ -82,7 +82,7 @@ async function respond(line) {
   if (id === undefined) return;
   const ok = result => ({ jsonrpc: '2.0', id, result });
   if (method === 'initialize') return ok({ protocolVersion: '2024-11-05', capabilities: { tools: {} },
-    serverInfo: { name: 'video2skill', version: '1.0.0' } });
+    serverInfo: { name: 'video2skill', version: '1.1.0' } });
   if (method === 'ping') return ok({});
   if (method === 'tools/list') return ok({ tools });
   if (method !== 'tools/call') return error(-32601, 'Method not found', id);

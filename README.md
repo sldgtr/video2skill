@@ -8,7 +8,11 @@
 
 **[Try the browser demo](https://sldgtr.github.io/video2skill/)** · Paste captions or an article, inspect the evidence and download SKILL.md. Text stays in your browser. No sign-in or installation.
 
-![Offline CLI demo with captions and generated steps](./assets/demo.gif)
+**[Download v1.1.0](https://github.com/sldgtr/video2skill/releases/tag/v1.1.0)** · Extract the ZIP and run `node bin/video2skill.mjs studio --open` with Node.js 20+.
+
+![Local studio reading the selection mode and character limit from a silent recording](./assets/studio-result.png)
+
+**One frame, no transcript.** In this [12-second screen recording](https://github.com/sldgtr/video2skill/releases/download/v1.1.0/silent-studio.mp4), a local Qwen3-VL 2B model read `Focused` and `450` from the [frame at 6.18 seconds](./assets/silent-input.png). Compare those values with the generated steps. One frame cannot establish the order of clicks. [Reproduce the test](docs/silent-demo.md).
 
 Turn tutorial articles, videos and captions into a reusable checklist with source lines or timestamps. Start with local extraction. Add speech recognition, screenshots and a model when you need them.
 
@@ -47,6 +51,14 @@ node bin/video2skill.mjs verify ./article-skill
 **Model settings** lets you download local models or enter a provider, model name, API key and base URL. Speech and workflow analysis have separate controls. Remote calls can cost money. [Studio, privacy and MCP options](docs/workflow.md) · [Speech](docs/speech.md) · [Audio APIs](docs/speech-api.md) · [Local vision](docs/managed.md) · [Verification](docs/verification.md)
 
 To try a recording without captions, choose **Models → Local models** and install Whisper Small and Qwen3-VL 2B. Whisper needs uv or Python 3.12. The vision model needs a compatible llama-server. Install ffmpeg and ffprobe to sample frames. Select a video, preview the transcript and frames, then build a workflow. Review each source citation and unresolved question.
+
+## When a command spans two captions
+
+The preview keeps both timecodes and asks you to review the split. A bare `node --check` followed by a relative JavaScript filename within one second is a candidate. Quoted paths can contain spaces. In the local studio, click the first step ID to compare the decoded caption with the parsed filename. The JSON stores both in `continuation.path`.
+
+A supported command with an open quote, unmatched backtick or trailing unescaped backslash can also trigger a note after a longer pause. No command is joined or run. These hints cover common cases, not every shell grammar. [Try the small fixture](examples/split-check.vtt). Thanks to [OBSIDIAN Studio](https://dev.to/obsidianstudio/comment/41kn6) for the boundary and path suggestions.
+
+![Offline CLI demo with captions and generated steps](./assets/demo.gif)
 
 ## Bring a tutorial
 

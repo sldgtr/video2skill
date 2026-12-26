@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { applyReview, compileArticle, prepareBrief, prepareSource, modelInput, reason,
@@ -107,7 +107,7 @@ test('the enhanced path preserves non-adjacent repeated cues and source IDs are 
 });
 
 test('missing captions download media only once for speech and visual samples, then remove temporary files', async t => {
-  const tempDir = await mkdtemp(path.join(tmpdir(),'v2s-workflow-'));
+  const tempDir = await mkdtemp(path.join(await realpath(tmpdir()),'v2s-workflow-'));
   t.after(()=>rm(tempDir,{recursive:true,force:true}));
   let downloads=0;
   const runner = {
@@ -121,12 +121,19 @@ test('missing captions download media only once for speech and visual samples, t
   const {recipe,images}=await prepareSource(url,{runner,transcribe:'tiny',transcribeLocal,ffmpegExecutor,tempDir,frameCount:1});
   assert.equal(downloads,1);
   assert.equal(images.length,1);
+  const noSpeech = async()=>{throw new Error('No audio track found in the video.');};
+  const silent = await prepareSource(url,{runner,transcribe:'tiny',transcribeLocal:noSpeech,ffmpegExecutor,tempDir,frameCount:1});
+  assert.equal(silent.images.length,1);
+  assert.equal(silent.recipe.transcription,undefined);
+  assert.match(silent.recipe.warnings.join(' '),/No speech found/);
+  await assert.rejects(prepareSource(url,{runner,transcribe:'tiny',transcribeLocal:async()=>{throw new Error('No model installed');},ffmpegExecutor,tempDir,frameCount:1}),/No model/);
+  const priorDownloads = downloads;
   assert.equal(recipe.transcription.engine,'faster-whisper');
   assert.equal(recipe.steps[0].timestampSec,1);
   assert.deepEqual(await readdir(tempDir),[]);
   runner.fetchSubtitles=async()=>({cues:await transcribeLocal()});
   await ingest(url,{runner,tempDir,speechApi:{provider:'custom'},transcribeApi:assert.fail});
-  assert.equal(downloads,1);
+  assert.equal(downloads,priorDownloads);
   runner.fetchSubtitles=async()=>null;
   const untimed=await ingest(url,{runner,tempDir,speechApi:{provider:'custom'},transcribeApi:async()=>[{text:'node --test',startSec:null,endSec:null}]});
   assert.equal(untimed.steps[0].timestampSec,null);
@@ -139,7 +146,7 @@ test('missing captions download media only once for speech and visual samples, t
 });
 
 test('CLI imports Markdown, emits a brief, rehearses and verifies a fresh bundle', async t => {
-  const dir = await mkdtemp(path.join(tmpdir(),'v2s-article-'));
+  const dir = await mkdtemp(path.join(await realpath(tmpdir()),'v2s-article-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const cli = (...args)=>execFileSync(process.execPath,['bin/video2skill.mjs',...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']});
   const example='examples/workflow-article.md';
@@ -157,4 +164,20 @@ test('workflow notes may contain plain arrows and are not treated as caption tim
   const recipe = await runSource(null, {text:'Open menu\nSelect File --> Export\nClick Save'});
   assert.equal(recipe.steps.length,3);
   assert.equal(recipe.steps[1].text,'Select File --> Export');
+});
+
+test('a frame citation alone cannot justify a number invented during synthesis', async () => {
+  const {recipe} = await prepareSource(null,{text:'Select a mode.'});
+  recipe.visualEvidence = [{id:'F1',timestampSec:6.18,observation:'Selection: Focused, Character limit: 450'}];
+  for (const text of ['Set Selection to 100%', 'Set the limit to 45', 'Set it to 6.18']) {
+    const result = applyReview(recipe, action(text,['F1']));
+    assert.equal(result.workflow.steps[0].requiresConfirmation,true);
+    assert.match(result.warnings.join('\n'),/uncited numeric/);
+    assert.match(renderSkill(result),/\*\*STOP\*\*/);
+    assert.ok(verifyRecipe(result).ok);
+    result.workflow.steps[0].requiresConfirmation=false;
+    assert.equal(verifyRecipe(result).ok,false);
+  }
+  assert.equal(applyReview(recipe,action('Set the limit to 450',['F1'])).workflow.steps[0].requiresConfirmation,false);
+  assert.equal(applyReview(recipe,action('Set the limit to 450',['S1'])).workflow.steps[0].requiresConfirmation,true);
 });

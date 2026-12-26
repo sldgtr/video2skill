@@ -97,6 +97,8 @@ function diagnostic(text) {
     [/^Check machine-transcribed/, '语音转写可能有误，请对照录音核对命令、名称和数值。'],
     [/^No frame was cited/, '模型没有引用画面，请手动核对视觉信息。'],
     [/^Install a speech model|Whisper \w+ is not cached/, '请先打开“语音模型”安装所选的 Whisper 模型。'],
+    [/^No speech found/, '未检测到语音，请对照原视频检查取样画面。'],
+    [/^Check uncited numeric/, '模型给出的数值未在引用的来源中找到。请对照原文或画面核实，确认前不要执行。'],
     [/No audio track/, '视频没有音轨，请打开字幕或改用画面分析。'],
     [/No speech detected/, '音轨为空、静音或未检测到语音。'],
     [/^The video has no audio track/, '视频没有音轨，请打开字幕或改用画面分析。'],
@@ -550,7 +552,16 @@ function jumpToLine(line) {
 function inspectText(row) {
   const items = [el('p', 'passage', row.text)];
   if (riskText(row)) items.push(note(riskText(row), true));
-  if (row.reviewNote) items.push(note(row.reviewNote));
+  if (row.reviewNote) {
+    items.push(note(row.reviewNote));
+    const source = state.data.recipe.steps.find(step => rowId(step) === rowId(row));
+    const path = source?.continuation?.path;
+    if (path) {
+      items.push(el('p', 'hint', t('Original caption · local', '原始字幕 · 仅本机显示')),
+        el('pre', 'passage', path.raw), el('p','hint',t('Parsed filename', '解析后的文件名')),
+        el('pre','passage',path.parsed));
+    }
+  }
   if (row.line && state.kind === 'article') items.push(action(t('Find in source', '定位到原文'), 'outlined', () => jumpToLine(row.line)));
   openInspector([rowId(row), position(row)].filter(Boolean).join(' · '), ...items);
 }
@@ -900,8 +911,8 @@ function updateDestination() {
   $('payload').textContent = !hasInput
     ? t('Prepare at least one passage or frame first.', '请先整理出至少一段文字或一张画面。')
     : number(brief.stats.outputChars) + t(' evidence characters', ' 个证据字符') + ' · ' + frames + t(' frames', ' 张画面') +
-      ' · ' + (frames ? t('2 requests. The first interprets all frames. The second combines observations, text and your goal.',
-        '共 2 次请求。第一次解读全部画面，第二次综合画面观察、文字证据和你的需求。')
+      ' · ' + (frames ? t('2 requests. The first reads the frames with your goal. The second combines observations, text and your goal.',
+        '共 2 次请求。第一次按你的需求解读全部画面，第二次综合画面观察、文字证据和你的需求。')
         : t('1 request with selected passages, references and your goal.', '共 1 次请求，发送精简段落、来源编号和你的需求。'));
   $('cost').textContent = knownTextOnly ? t('Choose a vision model for frames.', '有画面时请选择视觉模型。')
     : !info.local ? t('The provider may charge for requests. Check for private text and visible credentials in frames.',
