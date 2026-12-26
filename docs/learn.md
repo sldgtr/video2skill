@@ -1,6 +1,6 @@
 # Learn one tutorial
 
-Start with a public tutorial you can process or a local file. This guide describes the source release candidate. The hosted demo handles text only.
+Start with a public tutorial you can process or a local file. Use the v1.2.0 ZIP or a checkout. The hosted demo handles text only.
 
 ## Try it without an account
 
@@ -32,13 +32,23 @@ To see an image plan before inference, use the regular command with `--format br
 node bin/video2skill.mjs tutorial.mp4 --vision --frame-count auto --max-frames 9 --format brief
 ~~~
 
+## Paste a timed transcript
+
+Pass the original caption string as `source` with `kind: "text"`. A JSON3 document uses millisecond offsets. BCC uses seconds and accepts a `body` array or the cue array itself. Use the original JSON without a Markdown fence. An article that quotes a fenced example stays an article.
+
+For example, pasting this BCC document into `learn_tutorial` in host mode with `segmentSeconds: 300` should give two chapters with evidence at 1 and 302 seconds.
+
+~~~json
+{"body":[{"from":1,"to":2,"content":"Open Settings."},{"from":302,"to":303,"content":"Click Save."}]}
+~~~
+
 ## Ask a connected assistant
 
 [Set up the client](clients.md) from a stable directory. Example request after setup
 
 > Learn the workflow in tutorial.mp4. Keep exact settings, cite each chapter and flag missing steps. Give me a draft for review.
 
-The MCP server resolves file paths inside its own working directory. For a pasted article or captions the host calls `learn_tutorial` with `kind: "text"`. The default handoff sends selected text to the host. Video can use offline analysis when enabled by the operator. Only the installed assistant decides whether to select a tool. An already running client may need to reload its configuration.
+The MCP server resolves file paths inside its own working directory. For pasted articles or captions (WebVTT, SRT, YouTube JSON3 or Bilibili BCC), the host calls `learn_tutorial` with `kind: "text"`. The default handoff sends selected text to the host. Video can use offline analysis when enabled by the operator. Only the installed assistant decides whether to select a tool. An already running client may need to reload its configuration.
 
 - A response with `status: "working"` carries a ticket. Call `learn_result` with that ticket and `waitSeconds: 20` in the same session until ready. Never resubmit a busy source. If `nextPage` is present, read that chapter with the ticket and `page`. Only one job can be active. The process holds up to three jobs. Completed jobs expire after 15 minutes or on disconnect.
 - Results can reach the assistant's own provider, even with local video processing. Tool responses contain selected text, frame readings, references and diagnostics. The learning shortcut does not return raw images or API keys. Review the input and destination before sharing.

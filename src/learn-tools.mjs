@@ -7,7 +7,7 @@ import { screenChanges } from './segments.mjs';
 export const intervals = {type:'integer',minimum:15,maximum:3600};
 export const frameLimit = {type:'integer',minimum:1,maximum:36};
 export const learnInput = {
-  source:{type:'string',description:'Public tutorial URL, workspace-relative file, or pasted content with kind=text.'},
+  source:{type:'string',description:'Public tutorial URL, workspace-relative file, or pasted article, VTT, SRT, JSON3 or BCC captions with kind=text.'},
   kind:{type:'string',enum:['auto','article','captions','video','text'],description:'Omit for a URL or filename. For pasted notes or captions choose text.'},
   goal:{type:'string',description:'Desired outcome or language. Do not include secrets.'},
   outDir:{type:'string',description:'Only when requested, a new folder inside the server workspace.'},

@@ -3,7 +3,8 @@ import { isDirectMediaUrl } from './article-fetch.mjs';
 import { lstat, mkdir } from 'node:fs/promises';
 import { availableSpeechModels } from './speech.mjs';
 import { managedStatus } from './managed.mjs';
-import { prepareSource } from './run.mjs';
+import { MAX_TEXT_BYTES, prepareSource } from './run.mjs';
+import { isTimedTranscript } from './compiler.mjs';
 import { requestCount } from './segments.mjs';
 import { reason } from './workflow.mjs';
 import { practice } from './practice.mjs';
@@ -67,7 +68,8 @@ export async function learnTutorial(source, {
     }
   }
   const pasted = type === 'text';
-  const article = type === 'article' || (pasted && !/^\s*WEBVTT\b|^\s*(?:\d+:)?\d{2}:\d{2}[.,]\d+\s*-->/mi.test(source));
+  if (pasted && Buffer.byteLength(source) > MAX_TEXT_BYTES) throw new Error('Provide non-empty text up to 2 MiB.');
+  const article = type === 'article' || (pasted && !isTimedTranscript(source, {preserveCues:true}));
   const prepared = await prepareSource(pasted ? null : source, {
     workspaceOnly, text: pasted ? source : undefined, article, publicDns, focus, budget,
     transcribe:speech, language, frameCount: frames ? 'auto' : 0,

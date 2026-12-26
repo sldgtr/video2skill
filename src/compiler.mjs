@@ -23,11 +23,16 @@ export function compileRecipe({ sourceUrl, source = parseVideoSource(sourceUrl),
     keyframes: keyframes.map(f => ({ timestampSec: f.timestampSec, path: './keyframes/' + path.basename(f.path) })) });
 }
 
+// The learning entry point and the compiler must agree before an article
+// parser gets a chance to flatten timed cues into one paragraph.
+export function isTimedTranscript(text, {preserveCues = false} = {}) {
+  const timedText = /^\s*WEBVTT\b/i.test(text) || /^\s*(?:\d+:)?\d{2}:\d{2}[.,]\d{1,3}\s*-->\s*(?:\d+:)?\d{2}:\d{2}[.,]\d{1,3}/m.test(text);
+  return timedText || (preserveCues && timedJsonFormat(text) !== null);
+}
+
 export function compileTranscript(text, title = 'Tutorial notes', {preserveCues = false} = {}) {
   if (typeof text !== 'string' || !text.trim()) throw new Error('Expected non-empty transcript text.');
-  const timedText = /^\s*WEBVTT\b/i.test(text) || /^\s*(?:\d+:)?\d{2}:\d{2}[.,]\d{1,3}\s*-->\s*(?:\d+:)?\d{2}:\d{2}[.,]\d{1,3}/m.test(text);
-  const timedJson = preserveCues && timedJsonFormat(text);
-  const subtitles = timedText || timedJson ? parseSubtitle(text, { preserveCues }) :
+  const subtitles = isTimedTranscript(text, {preserveCues}) ? parseSubtitle(text, { preserveCues }) :
     text.split(/\r?\n/).map(text => ({ text, startSec: null }));
   return compileRecipe({ source: { platform: 'transcript' }, info: { title }, subtitles, preserveCues });
 }

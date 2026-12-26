@@ -66,3 +66,56 @@ test('learning time budget accepts common waits and explains invalid schema fiel
   assert.match(values[2],/focus.*balanced/);
   assert.match(values[3],/Unsupported argument/);
 });
+
+function paste(source) {
+  const input = JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{
+    name:'learn_tutorial',arguments:{kind:'text',source,mode:'host',segmentSeconds:300}
+  }}) + '\n';
+  const res = spawnSync(process.execPath,['bin/video2skill-mcp.mjs'],{
+    input,encoding:'utf8',timeout:10000,windowsHide:true
+  });
+  assert.equal(res.status,0,res.stderr);
+  return JSON.parse(res.stdout.trim()).result;
+}
+
+const actions = [[1,'Open Settings.'],[302,'Click Save.']];
+const events = actions.map(([start,utf8])=>({tStartMs:start*1000,dDurationMs:1000,segs:[{utf8}]}));
+const body = actions.map(([from,content])=>({from,to:from+1,content}));
+for (const [format,source] of [
+  ['JSON3',JSON.stringify({events})],
+  ['BCC','\uFEFF'+JSON.stringify({body},null,2)],
+  ['BCC array',JSON.stringify(body)],
+  ['VTT','WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOpen Settings.\n\n00:05:02.000 --> 00:05:03.000\nClick Save.'],
+  ['SRT','1\n00:00:01,000 --> 00:00:02,000\nOpen Settings.\n\n2\n00:05:02,000 --> 00:05:03,000\nClick Save.']
+]) {
+  test('learn_tutorial preserves pasted '+format+' timing and chapter references',()=>{
+    const result=paste(source);
+    assert.ok(!result.isError,result.content[0].text);
+    const output=JSON.parse(result.content[0].text);
+    assert.equal(output.totalSegments,2);
+    assert.deepEqual(output.segments.map(s=>s.refs),[['S1'],['S2']]);
+    assert.deepEqual(output.segments.flatMap(s=>s.evidence.map(e=>[e.time,e.text])),actions);
+    assert.equal(output.modelRequests,0);
+    assert.equal(output.saved,false);
+  });
+}
+
+test('plain JSON notes and articles quoting caption data remain articles',()=>{
+  for (const source of [
+    JSON.stringify({title:'Settings',body:[{content:'Click Save.'}]}),
+    JSON.stringify({body:[{from:'Alice',to:'Bob',content:'Check the settings.'}]}),
+    JSON.stringify({example:{events}}),
+    JSON.stringify({title:'Segment tutorial',events:[{segs:['left','right']}],instructions:'Click Save.'}),
+    '[Caption example](#example)\n\n~~~json\n'+JSON.stringify({events})+'\n~~~\n\nClick Save.',
+    '# Test captions\n\n~~~json\n'+JSON.stringify({events})+'\n~~~\n\nCheck the timestamps.'
+  ]) {
+    const output=JSON.parse(paste(source).content[0].text);
+    assert.match(output.sourceId,/^video-article-/);
+  }
+});
+
+test('malformed timed JSON fails without echoing private caption text',()=>{
+  const result=paste('{"events":[{"tStartMs":0,"segs":[{"utf8":"PRIVATE_CAPTION"}]');
+  assert.equal(result.isError,true);
+  assert.equal(result.content[0].text,'Invalid caption JSON.');
+});

@@ -58,10 +58,20 @@ export function parseBcc(content, { preserveCues = false } = {}) {
 }
 
 export function timedJsonFormat(content) {
-  if (!/^\s*(?:\{|\[)/.test(content)) return null;
-  if (/"events"\s*:\s*\[/.test(content) && /"segs"\s*:/.test(content)) return 'json3';
-  if ((/^\s*\[\s*\{/.test(content) || /"body"\s*:\s*\[/.test(content)) &&
-      /"from"\s*:/.test(content) && /"to"\s*:/.test(content) && /"content"\s*:/.test(content)) return 'bcc';
+  if (!/^\s*(?:\{\s*"|\[\s*\{)/.test(content)) return null;
+  // An article can quote a nested example or use from/to as message
+  // addresses. Check the top-level shape before treating it as captions.
+  const json3 = /"events"\s*:\s*\[/.test(content) && /"segs"\s*:/.test(content);
+  const bcc = (/^\s*\[\s*\{/.test(content) || /"body"\s*:\s*\[/.test(content)) &&
+    /"from"\s*:/.test(content) && /"to"\s*:/.test(content) && /"content"\s*:/.test(content);
+  if (!json3 && !bcc) return null;
+  const data = parseJsonSafe(content);
+  const hasText = s => typeof s === 'string' && s.trim().length > 0;
+  if (json3 && Array.isArray(data?.events) && data.events.some(e =>
+      Array.isArray(e?.segs) && e.segs.some(seg => hasText(seg?.utf8)))) return 'json3';
+  const body = Array.isArray(data) ? data : data?.body;
+  const time = t => (typeof t === 'number' || (typeof t === 'string' && t.trim() !== '')) && Number.isFinite(Number(t));
+  if (bcc && Array.isArray(body) && body.some(cue=>time(cue?.from) && time(cue?.to) && hasText(cue?.content))) return 'bcc';
   return null;
 }
 
