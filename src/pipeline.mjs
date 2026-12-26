@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { compileArticle } from './brief.mjs';
-import { fetchArticle } from './article-fetch.mjs';
+import { fetchArticle, fetchDirectMedia, isDirectMediaUrl } from './article-fetch.mjs';
 import { transcribeLocal } from './speech.mjs';
 import { readFrames } from './vision.mjs';
 import path from 'node:path';
@@ -17,7 +17,7 @@ import { extractTutorialElements } from './extractor.mjs';
 
 const SIDECAR_SUBTITLE_EXTENSIONS = ['.vtt', '.srt', '.json3', '.bcc'];
 
-async function loadSidecarSubtitles(localVideoPath, workspaceOnly) {
+async function loadSidecarSubtitles(localVideoPath, workspaceOnly, cueOptions) {
   const dir = path.dirname(localVideoPath);
   const base = path.basename(localVideoPath, path.extname(localVideoPath));
   let names;
@@ -37,7 +37,7 @@ async function loadSidecarSubtitles(localVideoPath, workspaceOnly) {
     const sibling = path.join(dir, name);
     if (workspaceOnly) await safePath(sibling, true);
     try {
-      const cues = await parseSubtitleFile(sibling);
+      const cues = await parseSubtitleFile(sibling, cueOptions);
       if (cues.length) return cues;
     } catch {
       // Try the next matching sidecar.
@@ -49,6 +49,7 @@ async function loadSidecarSubtitles(localVideoPath, workspaceOnly) {
 export async function ingest(input, options = {}) {
   const { demo, inspect, frames, outDir, runner = createYtDlpRunner(), tempDir = os.tmpdir() } = options;
   const warnings = [];
+  const cueOptions = options.preserveCues ? { preserveCues: true } : {};
   const speechRequested = options.transcribe || options.speechApi;
   if (options.transcribe && options.speechApi) throw new Error('Choose local transcription or a speech API, not both.');
   if (options.workspaceOnly && !demo && !/^https?:/i.test(input)) await safePath(input, true);
@@ -66,6 +67,7 @@ export async function ingest(input, options = {}) {
     }
     return compileArticle(text, { format, sourceUrl: url, key: createHash('sha256').update(text).digest('hex').slice(0,8) });
   }
+  const direct = !demo && isDirectMediaUrl(input);
   let speech = false;
   let source, info, videoPath, temp, fallback = false, subtitles = [], keyframes = [];
   const scratch = async () => temp ??= await mkdtemp(path.join(tempDir, 'video2skill-'));
@@ -73,11 +75,19 @@ export async function ingest(input, options = {}) {
     if (demo) {
       source = { platform: 'demo', sourceUrl: 'examples/demo-tutorial.vtt' };
       info = JSON.parse(await readFile(new URL('../examples/demo-meta.json', import.meta.url), 'utf8'));
-      subtitles = parseVtt(await readFile(new URL('../examples/demo-tutorial.vtt', import.meta.url), 'utf8'));
+      subtitles = parseVtt(await readFile(new URL('../examples/demo-tutorial.vtt', import.meta.url), 'utf8'), cueOptions);
+    } else if (direct) {
+      const metadataOnly = inspect || !(speechRequested || options.capture || (frames && outDir));
+      const media = await fetchDirectMedia(input, {
+        publicDns: options.publicDns, inspect: metadataOnly, dir: metadataOnly ? undefined : await scratch()
+      });
+      videoPath = media.videoPath;
+      source = { platform: 'web', sourceUrl: media.sourceUrl };
+      info = { title: path.posix.parse(new URL(media.sourceUrl).pathname).name || 'Video' };
     } else if (!/^https?:/i.test(input) && SIDECAR_SUBTITLE_EXTENSIONS.includes(path.extname(input).toLowerCase())) {
       source = { platform: 'local', sourceUrl: input };
       info = { title: path.parse(input).name };
-      subtitles = await parseSubtitleFile(input);
+      subtitles = await parseSubtitleFile(input, cueOptions);
     } else {
       source = parseVideoSource(input);
       if (source.platform === 'local') {
@@ -85,9 +95,9 @@ export async function ingest(input, options = {}) {
         if (options.workspaceOnly) await safePath(videoPath, true);
         if (!(await stat(videoPath)).isFile()) throw new Error('Expected a video file.');
         info = { title: path.parse(videoPath).name };
-        subtitles = options.subtitles ?? await loadSidecarSubtitles(videoPath, options.workspaceOnly);
+        subtitles = options.subtitles ?? await loadSidecarSubtitles(videoPath, options.workspaceOnly, cueOptions);
         if (!subtitles.length && options.transcribeHook) subtitles = await options.transcribeHook({ videoPath });
-        if (typeof subtitles === 'string') subtitles = parseSubtitle(subtitles);
+        if (typeof subtitles === 'string') subtitles = parseSubtitle(subtitles, cueOptions);
       } else {
         try {
           info = await runner.fetchInfo(source.sourceUrl);
@@ -100,14 +110,14 @@ export async function ingest(input, options = {}) {
         }
         if (!fallback && !inspect) {
           try {
-            subtitles = (await runner.fetchSubtitles(source.sourceUrl, { dir: await scratch() }))?.cues || [];
+            subtitles = (await runner.fetchSubtitles(source.sourceUrl, { dir: await scratch(), ...cueOptions }))?.cues || [];
           } catch (error) { warnings.push('Caption download failed: ' + error.message); }
         }
       }
     }
     const remoteVideo = !['demo','local'].includes(source.platform);
     const needsAudio = !subtitles.length && speechRequested && !inspect;
-    if ((needsAudio || options.capture) && !videoPath) {
+    if (!inspect && (needsAudio || options.capture) && !videoPath) {
       if (!remoteVideo || fallback) throw new Error('Supply local video or install yt-dlp for audio and frames.');
       videoPath = await runner.downloadVideo(source.sourceUrl, { dir: await scratch() });
     }
@@ -139,7 +149,9 @@ export async function ingest(input, options = {}) {
     const extraction = extractTutorialElements({ ...info, subtitles });
     if (options.capture && !inspect) {
       const samples = await readFrames({videoPath, info, extraction, subtitles, dir: await scratch(),
-        count: options.frameCount, executor: options.ffmpegExecutor });
+        count: options.frameCount, maxFrames: options.maxFrames, compactFrames: options.compactFrames,
+        warn: message => warnings.push(message),
+        executor: options.ffmpegExecutor });
       options.capture(samples);
     }
     if (frames && !inspect && !fallback && outDir && (videoPath || !['local', 'demo'].includes(source.platform))) {
@@ -152,12 +164,22 @@ export async function ingest(input, options = {}) {
         try {
           videoPath ??= await runner.downloadVideo(source.sourceUrl, { dir: await scratch() });
           keyframes = await extractKeyframes({ videoPath, timestamps, outputDir, executor: options.ffmpegExecutor });
-        } catch (error) { warnings.push('Keyframes skipped: ' + error.message); }
+        } catch (error) {
+          warnings.push(direct ? 'Keyframes skipped. Check the media and FFmpeg installation.' : 'Keyframes skipped: ' + error.message);
+        }
       }
     }
     return { ...compileRecipe({ source, info, subtitles, extraction, keyframes, preserveCues: options.preserveCues }), warnings,
       ...(speech && { transcription: { engine: options.speechApi ? 'speech-api/' + options.speechApi.provider : 'faster-whisper', language: options.language || 'auto', cues: subtitles.length } }) };
+  } catch (error) {
+    // A decoder may echo local scratch paths or request details in stderr.
+    if (direct && /[\\/?]|video2skill-/i.test(error.message))
+      throw new Error('Direct media processing failed. Check the video, decoder and transcription settings.');
+    throw error;
   } finally {
-    if (temp) await rm(temp, { recursive: true, force: true });
+    if (temp) await rm(temp, { recursive: true, force: true }).catch(error => {
+      if (direct) throw new Error('Unable to remove temporary media files.');
+      throw error;
+    });
   }
 }

@@ -240,8 +240,28 @@ async function waitReady(settings, signal) {
   throw new ManagedError('Timed out waiting for the local llama-server.');
 }
 
-function childEnv(apiKey) {
+// Only load the plugin shipped alongside the trusted Windows Ollama runtime.
+// Never accept library names, paths, environment overrides or device flags
+// from a project or an MCP tool call.
+async function bundledVulkan(executable) {
+  if (process.env.VIDEO2SKILL_OLLAMA_VULKAN !== '1') return;
+  const local = process.env.LOCALAPPDATA;
+  const error = () => new ManagedError('Bundled Vulkan requires the Windows Ollama runtime and its own Vulkan library. Unset VIDEO2SKILL_OLLAMA_VULKAN to use CPU.');
+  if (!windows || !local || !absoluteLocal(local)) throw error();
+  const lib = path.join(local, 'Programs','Ollama','lib','ollama');
+  if (path.relative(path.join(lib,'llama-server.exe'),executable)) throw error();
+  const dir = path.join(lib,'vulkan');
+  const plugin = path.join(dir,'ggml-vulkan.dll');
+  const folder = await info(dir);
+  const file = folder?.isDirectory() && !folder.isSymbolicLink() ? await info(plugin) : undefined;
+  if (!file?.isFile() || file.isSymbolicLink() || path.relative(plugin,await realpath(plugin))) throw error();
+  if (inside(project,plugin) || inside(await realpath(process.cwd()),plugin)) throw error();
+  return plugin;
+}
+
+function childEnv(apiKey, plugin) {
   const env = { LLAMA_API_KEY: apiKey };
+  if (plugin) env.GGML_BACKEND_PATH = plugin;
   // Do not inherit provider keys, custom llama flags or remote model settings.
   for (const key of ['SystemRoot', 'WINDIR', 'HOME', 'USERPROFILE', 'LOCALAPPDATA', 'TEMP', 'TMP', 'TMPDIR', 'LANG']) {
     if (process.env[key]) env[key] = process.env[key];
@@ -273,15 +293,17 @@ export async function withManagedServer(callback) {
   if (!await installed(home)) throw new ManagedError('Run models pull managed:qwen3-vl-2b first.');
   const executable = await runtime();
   if (!executable) throw new ManagedError('Set VIDEO2SKILL_LLAMA_SERVER to a trusted absolute llama-server path outside the workspace.');
+  const plugin = await bundledVulkan(executable);
   const port = await freePort();
   const apiKey = randomBytes(32).toString('hex');
   const settings = { provider: 'llama', model: managedModel.id, baseUrl: 'http://' + host + ':' + port + '/v1', apiKey };
   const child = spawn(executable, [
     '-m', path.join(home, files[0].name), '--mmproj', path.join(home, files[1].name),
-    '-c', '8192', '-t', '4', '--parallel', '1', '-ngl', '0', '--no-webui', '--offline',
+    '-c', '8192', '-t', '4', '--parallel', '1',
+    ...(plugin ? ['--device','Vulkan0','-ngl','99'] : ['-ngl','0']), '--no-webui', '--offline',
     '--host', host, '--port', String(port), '--alias', managedModel.id,
   ], {
-    env: childEnv(apiKey), cwd: path.dirname(executable), windowsHide: true,
+    env: childEnv(apiKey,plugin), cwd: path.dirname(executable), windowsHide: true,
     detached: false, shell: false, stdio: 'ignore',
   });
   const stop = () => {

@@ -1,7 +1,17 @@
+import { open } from 'node:fs/promises';
+import path from 'node:path';
+import { addAbortSignal } from 'node:stream';
 import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { BlockList, isIP } from 'node:net';
+
+// Classification only. Each network hop must still pass public-address checks.
+export function isDirectMediaUrl(value) {
+  if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) return false;
+  try { return /\.(?:mp4|mkv|webm|mov)$/i.test(new URL(value).pathname); }
+  catch { return false; }
+}
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const TIMEOUT_MS = 15_000;
@@ -40,7 +50,7 @@ function publicAddress(address) {
     && allocatedV6.check(address, 'ipv6') && !excluded.check(address, 'ipv6');
 }
 
-function articleUrl(value, base) {
+function articleUrl(value, base, media = false) {
   if (typeof value !== 'string' || value.length > 8192 || /[\x00-\x1f\x7f\\]/.test(value)
       || (!base && !/^https?:\/\//i.test(value))) throw new Error('Expected a public HTTP(S) article URL.');
   let url;
@@ -49,8 +59,12 @@ function articleUrl(value, base) {
   if (!['http:', 'https:'].includes(url.protocol) || url.port) {
     throw new Error('Only HTTP(S) articles on standard ports are supported.');
   }
+  // Signed HTTPS CDN destinations are ephemeral. Never accept an input
+  // signature, forward caller credentials or export the redirect target.
+  const signedHop = media && base?.protocol === 'https:' && url.protocol === 'https:';
   if (url.username || url.password || [...url.searchParams.keys()].some(key =>
-    /^(?:access[_-]?token|token|password|passwd|api[_-]?key|authorization|x-amz-signature|x-goog-signature)$/i.test(key))) {
+    /^(?:access[_-]?token|token|password|passwd|api[_-]?key|authorization)$/i.test(key)
+    || (!signedHop && (/^x-(?:amz|goog)-signature$/i.test(key) || (media && /^(?:sig|signature|jwt)$/i.test(key)))))) {
     throw new Error('Article URLs must not contain credentials.');
   }
   if (base?.protocol === 'https:' && url.protocol !== 'https:') {
@@ -84,14 +98,18 @@ async function resolvePublic(url, signal, publicDns) {
     || /(?:^|\.)(?:localhost|local|internal|lan|home|arpa|onion|invalid|test|localdomain)$/i.test(host)) {
     throw new Error('Expected a public article hostname.');
   }
-  const answers = publicDns ? await resolveA(host, signal) : await dns.lookup(host, { all: true, verbatim: true });
+  // Recheck the operator's exact-name opt-in on every hop. A redirect
+  // cannot extend it to another domain or a subdomain.
+  const approved = (process.env.VIDEO2SKILL_PUBLIC_DNS_HOSTS || '').toLowerCase()
+    .split(',').some(name => name.trim() === host.toLowerCase());
+  const answers = publicDns || approved ? await resolveA(host, signal) : await dns.lookup(host, { all: true, verbatim: true });
   if (!answers.length || answers.some(a => !publicAddress(a.address))) {
     throw new Error('Article DNS returned a private, reserved or missing address. On a proxy network, try public DNS or paste the text.');
   }
   return { address: (answers.find(a => a.family === 4) || answers[0]).address, servername: host };
 }
 
-async function request(url, signal, publicDns) {
+async function request(url, signal, publicDns, media) {
   const { address, servername } = await resolvePublic(url, signal, publicDns);
   signal.throwIfAborted();
   const transport = url.protocol === 'https:' ? https : http;
@@ -102,7 +120,8 @@ async function request(url, signal, publicDns) {
       hostname: address, servername, rejectUnauthorized: true,
       path: url.pathname + url.search, agent: false, signal,
       headers: {
-        Host: url.host, Accept: 'text/html, application/xhtml+xml, text/markdown, text/plain',
+        Host: url.host, Accept: media ? 'video/*, application/octet-stream' : 'text/html, application/xhtml+xml, text/markdown, text/plain',
+        ...(media?.inspect && { Range: 'bytes=0-4095' }),
         'Accept-Encoding': 'identity', 'User-Agent': 'video2skill'
       }
     }, resolve);
@@ -144,17 +163,19 @@ async function readBody(response, url) {
   return { text, format, url: url.href };
 }
 
-async function download(value, signal, publicDns) {
-  let url = articleUrl(value);
+async function download(value, signal, publicDns, media) {
+  let url = articleUrl(value, undefined, !!media);
   for (let redirects = 0; ; redirects++) {
-    const response = await request(url, signal, publicDns);
+    const pending = request(url, signal, publicDns, media);
+    const response = await (media ? Promise.race([pending, media.deadline]) : pending);
     try {
       if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
         if (redirects >= MAX_REDIRECTS) throw new Error('Too many article redirects.');
         if (!response.headers.location) throw new Error('Missing article redirect URL.');
-        url = articleUrl(response.headers.location, url);
+        url = articleUrl(response.headers.location, url, !!media);
         continue;
       }
+      if (media) return await readMedia(response, media, signal);
       if (response.statusCode !== 200) throw new Error('Article HTTP ' + response.statusCode);
       return await readBody(response, url);
     } finally {
@@ -180,4 +201,99 @@ export async function fetchArticle(url, { timeoutMs = TIMEOUT_MS, publicDns = fa
   });
   try { return await Promise.race([download(url, controller.signal, publicDns === true), deadline]); }
   finally { clearTimeout(timer); }
+}
+
+const MAX_MEDIA_BYTES = 512 * 1024 * 1024;
+const MEDIA_TIMEOUT_MS = 120_000;
+class MediaError extends Error {}
+
+function checkContainer(header, extension) {
+  const iso = extension === 'mp4' || extension === 'mov';
+  if (iso) {
+    const size = header.length >= 16 ? header.readUInt32BE() : 0;
+    if (size >= 16 && size <= (header.length < 4096 ? header.length : MAX_MEDIA_BYTES) && header.toString('latin1',4,8) === 'ftyp' &&
+        /^(?:isom|iso[2-9]|mp4[12]|avc1|qt  |M4V |dash|MSNV|3gp[4-9]|cmf[cs])$/.test(header.toString('latin1',8,12))) return;
+  } else if (header.length >= 12 && header.readUInt32BE() === 0x1a45dfa3) {
+    const type = extension === 'webm' ? 'webm' : 'matroska';
+    if (header.includes(Buffer.from([0x42,0x82,0x80+type.length,...Buffer.from(type)]))) return;
+  }
+  throw new MediaError('Media container does not match the requested video format.');
+}
+
+async function readMedia(response, { inspect, dir, extension, maxBytes }, signal) {
+  const { headers, statusCode } = response;
+  if (statusCode !== 200 && !(inspect && statusCode === 206))
+    throw new MediaError('Media HTTP ' + Number(statusCode));
+  const mime = (headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  const types = {mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm',mkv:'video/x-matroska'};
+  if (mime !== 'application/octet-stream' && mime !== types[extension])
+    throw new MediaError('Expected a supported video MIME type.');
+  if (headers['content-encoding'] && !/^identity$/i.test(headers['content-encoding']))
+    throw new MediaError('Compressed media is unsupported.');
+  let length = headers['content-length'] == null ? null : Number(headers['content-length']);
+  const tooLarge = 'Video exceeds the media download limit (maximum 512 MiB).';
+  if (length !== null && (!Number.isSafeInteger(length) || length < 0 || length > maxBytes)) throw new MediaError(tooLarge);
+  if (statusCode === 206) {
+    const range = /^bytes 0-(\d+)\/(\d+)$/i.exec(headers['content-range'] || '');
+    if (!range || Number(range[1]) >= 4096 || Number(range[2]) <= Number(range[1]))
+      throw new MediaError('Invalid media range.');
+    if (Number(range[2]) > maxBytes) throw new MediaError(tooLarge);
+    if (length !== null && length !== Number(range[1]) + 1) throw new MediaError('Invalid media range.');
+    length = Number(range[1]) + 1;
+  }
+  const dest = inspect ? undefined : path.join(dir, 'media.' + extension);
+  const header = Buffer.alloc(4096);
+  let bytes = 0, checked = false;
+  // Await each write for backpressure. Never buffer an entire remote video.
+  const file = inspect ? null : await open(dest, 'wx', 0o600);
+  try {
+    for await (const chunk of addAbortSignal(signal, response)) {
+      if (bytes + chunk.length > maxBytes) throw new MediaError(tooLarge);
+      if (bytes < header.length) header.set(chunk.subarray(0,header.length - bytes), bytes);
+      bytes += chunk.length;
+      if (!checked && bytes >= header.length) {
+        checkContainer(header, extension);
+        checked = true;
+        if (inspect) return;
+      }
+      if (file) await file.writeFile(chunk);
+    }
+    if (length !== null && bytes !== length) throw new MediaError('Incomplete media response.');
+    if (!checked) checkContainer(header.subarray(0,bytes), extension);
+    return dest;
+  } finally {
+    await file?.close();
+  }
+}
+
+// The caller owns a fresh private directory and removes it on success or error.
+export async function fetchDirectMedia(value, { dir, inspect = false, publicDns = false,
+  maxBytes = MAX_MEDIA_BYTES, timeoutMs = MEDIA_TIMEOUT_MS } = {}) {
+  if (!isDirectMediaUrl(value)) throw new MediaError('Expected a direct video URL.');
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_MEDIA_BYTES ||
+      !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MEDIA_TIMEOUT_MS)
+    throw new MediaError('Invalid media limits.');
+  const initial = new URL(value);
+  const extension = initial.pathname.split('.').at(-1).toLowerCase();
+  const controller = new AbortController();
+  let timer;
+  const deadline = new Promise((_,reject) => {
+    timer = setTimeout(() => {
+      const error = new MediaError('Media download timed out.');
+      controller.abort(error);
+      reject(error);
+    },timeoutMs);
+  });
+  try {
+    const videoPath = await download(value, controller.signal, publicDns === true,
+      { dir, inspect, extension, maxBytes, deadline });
+    return { videoPath, sourceUrl: initial.origin + initial.pathname };
+  } catch (error) {
+    if (controller.signal.aborted) throw controller.signal.reason;
+    if (error instanceof MediaError) throw error;
+    // Resolver, TLS, filesystem and stream errors can contain paths or secrets.
+    throw new MediaError('Unable to read public video. Check the URL, DNS and redirects.');
+  } finally {
+    clearTimeout(timer);
+  }
 }

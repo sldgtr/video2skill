@@ -229,7 +229,7 @@ export function createYtDlpRunner(options = {}) {
       return { ...normalized, raw };
     },
 
-    async fetchSubtitles(url, { dir, languages = DEFAULT_SUBTITLE_LANGUAGES, preferredLanguages = [] } = {}) {
+    async fetchSubtitles(url, { dir, languages = DEFAULT_SUBTITLE_LANGUAGES, preferredLanguages = [], preserveCues = false } = {}) {
       if (!dir) throw new YtDlpError('yt-dlp invalid args.', 'YTDLP_INVALID_ARGS');
       await mkdir(dir, { recursive: true });
       const args = buildSubtitleArgs(url, { dir, languages });
@@ -238,7 +238,7 @@ export function createYtDlpRunner(options = {}) {
       const picked = pickSubtitleFile(files, preferredLanguages);
       if (!picked) return null;
       try {
-        const cues = await parseSubtitleFile(picked);
+        const cues = await parseSubtitleFile(picked, { preserveCues });
         return {
           format: path.extname(picked).toLowerCase().replace(/^\./, ''),
           filename: picked,
