@@ -179,3 +179,17 @@ test('learning can save a separately verified revision only on an explicit pract
     assert.ok(!JSON.stringify(rejected).includes(dir));
   }
 });
+
+test('learning errors distinguish model caches, video processing and runtime failures without leaking input',async()=>{
+  for (const [prefix,hint] of [
+    ['Local speech recognition failed: Whisper small is not cached.',/cache/],
+    ['Local speech recognition failed.',/Whisper/],
+    ['Bundled Vulkan requires a trusted installation.',/vision runtime/],
+    ['No usable frames found.',/FFmpeg/],
+    ['Invalid screen reading.',/screen reading/],
+    ['Invalid workflow JSON.',/workflow validation/]
+  ]) {
+    const jobs=createLearningTools(async()=>{throw new Error(prefix+' PRIVATE_VALUE');});
+    await assert.rejects(jobs.start({source:'draft.mp4'}),e=>hint.test(e.message)&&!e.message.includes('PRIVATE_VALUE'));
+  }
+});

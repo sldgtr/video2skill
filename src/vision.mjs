@@ -24,7 +24,7 @@ function timedPoints(extraction, subtitles, durationSec, count) {
   return points.sort((a,b) => a.timestampSec-b.timestampSec);
 }
 
-async function previews(videoPath, dest, { start, length, step }, timeoutMs, executor) {
+async function previews(videoPath, dest, { start, length, step }, timeoutMs, executor, warn) {
   if (timeoutMs <= 0) throw new Error('Scan timeout');
   const limit = step ? Math.ceil(length / step) : Math.ceil(length * FPS);
   const rate = step ? `1/${step}` : FPS;
@@ -38,6 +38,10 @@ async function previews(videoPath, dest, { start, length, step }, timeoutMs, exe
   const count = file.size / BYTES;
   if (!file.isFile() || !Number.isInteger(count) || !count || count > limit || count < limit - 1)
     throw new Error('Invalid or incomplete preview data');
+  // A partial final interval may legitimately round down. Losing a full
+  // sample still matters on a one-second clip. Keep the other valid frames.
+  const whole = Math.floor(step ? length / step : length * FPS);
+  if (count < whole) warn('A complete preview interval was missing. Check the original video for brief actions.');
   const bytes = await readFile(dest);
   return Array.from({ length: count }, (_,i) => ({
     timestampSec: Math.round((start + i * (step ?? 1 / FPS)) * 1000) / 1000,
@@ -53,7 +57,7 @@ async function scan(videoPath, dir, durationSec, extraction, subtitles, maxFrame
   try {
     if (survey) {
       try {
-        samples = await previews(videoPath, path.join(scratch, 'survey.rgb'), survey, 25000, executor);
+        samples = await previews(videoPath, path.join(scratch, 'survey.rgb'), survey, 25000, executor, warn);
       } catch {
         warn('Full timeline scan failed or timed out. Sampling limited windows only. Actions outside them can be missed.');
       }
@@ -61,7 +65,7 @@ async function scan(videoPath, dir, durationSec, extraction, subtitles, maxFrame
     const detail = samples.length ? windows.filter(w => needsDetail(w, hints, samples)) : windows;
     for (const [i, window] of detail.entries()) {
       try {
-        const dense = await previews(videoPath, path.join(scratch, i + '.rgb'), window, deadline - Date.now(), executor);
+        const dense = await previews(videoPath, path.join(scratch, i + '.rgb'), window, deadline - Date.now(), executor, warn);
         // Prefer the denser observations at overlapping times.
         const end = dense.at(-1).timestampSec + 1 / FPS;
         samples = samples.filter(s => s.timestampSec < window.start || s.timestampSec >= end);

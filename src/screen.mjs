@@ -98,3 +98,17 @@ export function unconfirmedInput(text, cited) {
   const literals = [...text.matchAll(/(?:^|[\s=：:])['"“「]([^'"”」\n]{1,100})['"”」]/gu)].map(m=>m[1].trim());
   return literals.some(value=>value && !cited.some(f=>f.observation.split('\n').some(line=>line.includes(value))));
 }
+
+// Append a separately labelled reading to vague on-screen instructions.
+// Only a single unambiguous field in a single frame is eligible. The
+// original spoken line and the original model citations stay inspectable.
+export function singleFieldReading(text, frames) {
+  if (frames.length !== 1 || !frames[0].observation ||
+      !/(?:\b(?:shown|displayed|on[ -]?screen|visible)\b|画面中|屏幕上|界面上|图中|如图)/iu.test(text)) return;
+  const lines = frames[0].observation.split('\n').filter(line=>/^[^:\n]{1,45}: .{1,65}$/.test(line) && !line.startsWith('Buttons: '));
+  if (lines.length !== 1 || lines[0].includes('[REDACTED]')) return;
+  const value = lines[0].split(': ')[1];
+  if (!value.trim() || text.includes(value) || text.length > 1400) return;
+  const prefix = /[\u3400-\u9fff]/.test(text) ? ' · 请核对画面读数 ' : ' · Check the frame reading ';
+  return { text:text + prefix + lines[0], id:frames[0].id };
+}

@@ -1,5 +1,5 @@
 import { planSegments, coverageWarnings } from './segments.mjs';
-import { unconfirmedButton, unconfirmedInput } from './screen.mjs';
+import { unconfirmedButton, unconfirmedInput, singleFieldReading } from './screen.mjs';
 import { constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { lstat, mkdtemp, open, realpath, rmdir, unlink } from 'node:fs/promises';
@@ -205,6 +205,16 @@ function checkWorkflow(recipe, warnings) {
         if (!ref.startsWith('F')) continue;
         check(text(evidence.get(ref).observation), 'Frame reference is missing its observation.');
         citedFrame = true;
+      }
+      if (row.linkedReading !== undefined || row.modelRefs !== undefined) {
+        const originals = row.modelRefs;
+        const label = row.text.split(/ · (?:请核对画面读数|Check the frame reading) /)[0];
+        const group = bySegment.get(row.segmentId);
+        const options = frames.filter(frame=>group?.has(frame.id));
+        const rebuilt = singleFieldReading(label,options);
+        check(section === 'steps' && strings(originals) && originals.some(id=>id.startsWith('S')) &&
+          isDeepStrictEqual(row.refs,[...new Set([...originals,row.linkedReading])]) &&
+          rebuilt?.id === row.linkedReading && rebuilt?.text === row.text, 'Invalid supplemental screen reading.');
       }
       const unsupported = unconfirmedButton(row.text,cited) || unconfirmedInput(row.text,cited);
       if (section === 'steps') check(!unsupported,'Unconfirmed control or input belongs in open questions.');

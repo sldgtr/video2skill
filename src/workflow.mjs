@@ -1,4 +1,4 @@
-import { screenRequest, readScreen, settingsPrompt, unconfirmedButton, unconfirmedInput } from './screen.mjs';
+import { screenRequest, readScreen, settingsPrompt, unconfirmedButton, unconfirmedInput, singleFieldReading } from './screen.mjs';
 import { FRAME_BATCH, planSegments, coverageWarnings, screenChanges } from './segments.mjs';
 import { complete } from './inference.mjs';
 import { prepareBrief, redact, unsupportedNumbers } from './brief.mjs';
@@ -67,7 +67,7 @@ export function applyReview(recipe, response) {
   return recipe.segments ? mergeReviews(recipe, [result]) : result;
 }
 
-function reviewPart(recipe, response, partial) {
+function reviewPart(recipe, response, partial, linkControls = false) {
   const text = response.trim().replace(/^~~~(?:json)?\s*/i, '').replace(/\s*~~~$/, '')
     .replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '');
   let value;
@@ -85,10 +85,16 @@ function reviewPart(recipe, response, partial) {
     const rows = value[key] ?? [];
     if (!Array.isArray(rows) || rows.length > 100) throw new Error('Unexpected workflow structure.');
     workflow[key] = rows.map(item => {
-      const label = taskText(item?.text);
-      const refs = item.refs;
+      let label = taskText(item?.text);
+      let refs = item.refs;
       if (!Array.isArray(refs) || !refs.length || refs.length > 50 || refs.some(r => !valid.has(r)))
         throw new Error('Model returned a missing or unknown source reference. Review the evidence or change models.');
+      const reading = linkControls && key === 'steps' && refs.length < 50 && refs.some(id=>id.startsWith('S'))
+        ? singleFieldReading(label, recipe.visualEvidence) : undefined;
+      if (reading) {
+        label = reading.text;
+        refs = [...refs,reading.id];
+      }
       const missing = unsupportedNumbers(label, refs.map(id => valid.get(id)));
       if (missing.length) warnings.push('Check uncited numeric value(s) ' + missing.join(', ') + ' against ' + refs.join(', ') + ' before acting.');
       const risky = missing.length > 0 || refs.some(ref => {
@@ -96,7 +102,8 @@ function reviewPart(recipe, response, partial) {
         return source.risks?.length || (source.observation && modelRisk(source.observation));
       }) || modelRisk(label);
       if (risky) hazards.add(label);
-      return { text: label, refs: [...new Set(refs)], requiresConfirmation: Boolean(risky) };
+      return { text: label, refs: [...new Set(refs)], requiresConfirmation: Boolean(risky),
+        ...(reading && { linkedReading:reading.id, modelRefs:[...new Set(item.refs)] }) };
     });
   }
   // Keep unsupported UI commands as questions, separate from the action
@@ -262,7 +269,7 @@ export async function reason(recipe, images, settings, infer = complete) {
       }
     } else if (partial) input.system += '\nThis is one excerpt. Use only its IDs. Include conditions on the actions they govern. If this excerpt contains no action return an empty steps array.';
     const response = await infer({ ...config, ...input, schema, images: [] });
-    return reviewPart(part, response, partial);
+    return reviewPart(part, response, partial, settings.readControls && provider === 'llama');
   }
 }
 

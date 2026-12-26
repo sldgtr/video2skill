@@ -95,3 +95,24 @@ test('frame headings cannot become part of an input value, and location words do
   assert.equal(recipe.workflow.gaps[0].requiresConfirmation,true);
   assert.ok(verifyRecipe(recipe).ok);
 });
+
+test('a vague caption gains a labelled value only when one screen field is unambiguous',async()=>{
+  const images=[{timestampSec:2,mime:'image/jpeg',data:'eA=='}];
+  const source=prepareReview(compileTranscript('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n选择屏幕上的语言。'),{segmentSeconds:60},images);
+  const synth=fields=>reason(source,images,{provider:'llama',readControls:true},async req=>
+    req.images.length?shot(fields,['保存'],'设置'):JSON.stringify({goal:'设置语言',steps:[{text:'选择屏幕上的语言选项',refs:['S1']}]}));
+  const result=await synth([['界面语言','简体中文']]);
+  const action=result.workflow.steps[0];
+  assert.deepEqual(action.refs,['S1','F1']);
+  assert.deepEqual(action.modelRefs,['S1']);
+  assert.match(action.text,/请核对画面读数 界面语言: 简体中文/);
+  assert.ok(verifyRecipe(result).ok);
+  const bad=structuredClone(result);
+  bad.workflow.steps[0].text+=' (made up)';
+  assert.equal(verifyRecipe(bad).ok,false);
+  for(const fields of [[['语言','中文'],['地区','其他']],[['Token','private']]]) {
+    const step=(await synth(fields)).workflow.steps[0];
+    assert.deepEqual(step.refs,['S1']);
+    assert.equal(step.linkedReading,undefined);
+  }
+});

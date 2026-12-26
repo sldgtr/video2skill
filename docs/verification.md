@@ -38,3 +38,5 @@ A pass confirms consistency of the supplied data. It cannot authenticate the ori
 Revised practice bundles also require `revised-source.md`. Verification checks the stored digest, recompiles the text with normalized line endings and compares the resulting source ID and steps. This detects disagreement inside the bundle. It does not authenticate who produced it.
 
 When a structured frame reading lists button labels, a simple English or Chinese click instruction using a different name is held for review. Quoted input values that combine separate lines can also be flagged. A matching label is still only an observation. Check the original video for mouse movement and the effect of each action.
+
+An instruction such as “choose the option on screen” may include a labelled reading when its segment has one sampled frame and one unambiguous field. The original model references remain in `modelRefs`. The added frame is identified by `linkedReading` and verified against that segment. Check the original frame to confirm which setting the narration referred to.

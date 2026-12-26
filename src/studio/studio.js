@@ -89,6 +89,7 @@ function diagnostic(text) {
     [/^Source changed/, '素材已被替换，请重新整理并核对。'],
     [/^An operation is still running/, '前一次操作仍在进行，请稍后重试。'],
     [/^Article DNS|^Article address/, '此地址无法通过公网校验。若使用代理，可在核对隐私提示后启用公共 DNS。'],
+    [/^A complete preview interval/, '预览缺少一个完整的采样间隔，请回看原视频中的短暂操作。'],
     [/^No captions read/, '没有字幕，仅有画面或视频简介。请核对画面后再生成工作流。'],
     [/^No source steps or grounded visual workflow/, '还没有可验证的操作步骤。请添加字幕，或用视觉模型解读已截取的画面。'],
     [/^Compare numeric readings in (F\d+) and (F\d+)/, '请核对 $1 和 $2 的数字。可能修改过设置，也可能是读图错误。'],

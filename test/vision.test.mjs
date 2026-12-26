@@ -206,3 +206,13 @@ test('compact automatic sampling reserves coverage and respects explicit limits 
   const subtitles = Array.from({length:9}, (_,i)=>({startSec:i*4/FPS,text:'Click Save'}));
   assert.equal((await run({compactFrames:true,subtitles})).length,9);
 });
+
+test('one lost full preview interval is reported without treating fractional duration as truncation',async t=>{
+  for(const durationSec of [1,0.8]){
+    const {input,warnings}=await fixture(t,Buffer.alloc(2*BYTES,65));
+    const result=await readFrames({...input,info:{durationSec}});
+    assert.equal(result.length,1);
+    if(durationSec===1) assert.match(warnings[0],/complete preview interval/);
+    else assert.deepEqual(warnings,[]);
+  }
+});

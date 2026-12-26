@@ -120,7 +120,16 @@ export function createLearningTools(run = learnTutorial) {
       };
       const message = error.message || '';
       const safe = /^(?:No usable source evidence|Managed model unavailable|Expected a public|Article DNS|Unable to read public video|Media download timed out|Cannot safely export|Provide non-empty text|Missing source|Use a plain|Choose a new|Choose auto|Choose an automatic|Invalid caption JSON|Invalid source type|Output must be inside|Unsafe output path|Use a supported|Supply a public|No speech detected|A passage and its required context|More than 256 segments|Invalid video source|No grounded actions|No article text|Model request timed out)/.test(message);
-      job.error = new Error(detail[error.code] || (safe ? message : 'Could not learn this source. Check the file, workspace, local models and source access.'));
+      const hint = [
+        [/^Local speech recognition failed: Whisper \w+ is not cached/, 'The speech model is missing from this client cache. Check the server speech cache or supply subtitles.'],
+        [/^Local speech recognition failed|^Incomplete local model|^Check VIDEO2SKILL_PYTHON|^Install a speech model|^Invalid response from the local speech worker/, 'Local speech could not be decoded. Check the installed Whisper model, worker and audio track.'],
+        [/^Bundled Vulkan|^Local llama-server|^Timed out waiting for the local llama-server/, 'The local vision runtime could not start. Check the trusted llama-server installation and acceleration settings.'],
+        [/^No usable frames|^Frame exceeds|^Video duration|^Install FFmpeg/, 'No usable frames. Check FFmpeg and the local video.'],
+        [/^Invalid screen reading|^A frame observation|^Expected a JSON transcription/, 'The local model returned an incomplete screen reading. Review the image or use a different frame.'],
+        [/^Invalid workflow JSON|^Model returned|^Model did not finish|^Cannot export an inconsistent recipe/, 'The model result did not pass workflow validation. Review the source in the studio.'],
+        [/^Local inference timed out/, 'Local inference timed out. Try fewer frames or a shorter recording.']
+      ].find(([pattern])=>pattern.test(message))?.[1];
+      job.error = new Error(detail[error.code] || hint || (safe ? message : 'Could not learn this source. Check the file, workspace, local models and source access.'));
     }).finally(()=>{
       job.done=true;
       setTimeout(()=>jobs.delete(ticket), 15*60*1000).unref();
