@@ -33,3 +33,14 @@ test('inspect reads only metadata and caption failures clean up scratch space', 
   assert.match(output.warnings.join(' '), /offline/);
   assert.deepEqual(await readdir(tempDir), []);
 });
+
+test('frame export creates its parent but will not reuse the frame folder', async t=>{
+  const dir=await mkdtemp(path.resolve('media-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const input=path.join(dir,'clip.mp4');
+  await writeFile(input,'');
+  const options={frames:true,outDir:path.join(dir,'new','target'),subtitles:sampleVtt,
+    ffmpegExecutor:async(_,args)=>writeFile(args.at(-1),'frame')};
+  assert.ok((await ingest(input,options)).keyframes.length);
+  await assert.rejects(ingest(input,options),{code:'EEXIST'});
+});

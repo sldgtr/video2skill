@@ -30,3 +30,24 @@ for (const entry of [['bin/video2skill.mjs','mcp'], ['bin/video2skill-mcp.mjs']]
     assert.deepEqual(out[7].result, {});
   });
 }
+
+test('MCP prepares an article for the host and refuses tool-supplied credentials or server overrides', () => {
+  const article = {article:true,text:'# Recipe\nA short story.\nOpen the working directory.\nNever run an unknown script.',briefOnly:true,focus:'focused'};
+  const requests = [
+    article, {...article,apiKey:'FAKE-KEY'}, {...article,baseUrl:'https://invalid.test'},
+    {...article,briefOnly:false,useModel:true}, {...article,briefOnly:false,vision:true,useModel:true},
+    {source:'../outside.txt'}, {source:'file:///tmp/movie.mp4'}, {source:'examples/workflow-article.md',briefOnly:true}
+  ].map((args,i)=> JSON.stringify({jsonrpc:'2.0',id:i,method:'tools/call',params:{
+    name:i>=5?'video_to_skill':'compile_transcript_to_skill',arguments:args}}));
+  const res=spawnSync(process.execPath,['bin/video2skill-mcp.mjs'],{encoding:'utf8',input:requests.join('\n')+'\n',
+    env:{...process.env,VIDEO2SKILL_PROVIDER:'',VIDEO2SKILL_ALLOW_VISION:''}});
+  assert.equal(res.status,0);
+  assert.doesNotMatch(res.stdout,/FAKE-KEY/);
+  const results=res.stdout.trim().split('\n').map(x=>JSON.parse(x).result);
+  const first=JSON.parse(results[0].content[0].text);
+  assert.equal(first.skill,undefined);
+  assert.equal(first.brief.stats.omitted,1);
+  assert.match(first.brief.evidence.at(-1).text,/Never run/);
+  for(const result of results.slice(1,7)) assert.ok(result.isError);
+  assert.ok(JSON.parse(results[7].content[0].text).brief.evidence.length);
+});

@@ -93,8 +93,9 @@ test('buildFrameArgs 生成静默 ffmpeg 抽帧参数', () => {
   const args = buildFrameArgs('D:\\Videos\\demo.mp4', 12.3456, 'D:\\frames\\a.png');
   assert.deepEqual(args, [
     '-hide_banner', '-loglevel', 'error', '-nostdin',
+    '-protocol_whitelist', 'file', '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm',
     '-ss', '12.346', '-i', 'D:\\Videos\\demo.mp4',
-    '-frames:v', '1', '-an', '-y', 'D:\\frames\\a.png',
+    '-frames:v', '1', '-an', '-n', 'D:\\frames\\a.png',
   ]);
 });
 

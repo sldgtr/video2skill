@@ -6,11 +6,11 @@
 
 [English](./README.md)
 
-**[在线试用](https://sldgtr.github.io/video2skill/)** · 粘贴 VTT 或 SRT 字幕，检查风险提示并下载 SKILL.md。字幕只在浏览器本地处理，无需登录或安装。
+**[在线试用](https://sldgtr.github.io/video2skill/)** · 粘贴文章、VTT 或 SRT 字幕，查看精简内容、检查风险提示并下载 SKILL.md。文本只在浏览器本地处理，无需登录或安装。
 
 ![离线命令行演示与实际生成的步骤](./assets/demo.gif)
 
-把视频教程里的字幕、章节和简介整理成一份 SKILL.md 和一份结构化配方，保留时间戳，把需要确认的高风险操作单独列出来。只用 Node.js 20+ 内置模块，无需 API 密钥。
+把教程文章、字幕或视频整理成可复用的工作流，附原文行号或时间戳。基础提取离线可用。需要时可以加上本地转写、画面识别和模型推理。
 
 [原始字幕](examples/demo-tutorial.vtt) → [生成的手册](examples/demo-skill/SKILL.md) · [结构化步骤](examples/demo-skill/recipe.json)
 
@@ -34,6 +34,27 @@ node bin/video2skill.mjs --demo --out ./demo-skill
 
 示例完全离线。每次请用新目录，已有文件不会被覆盖。
 
+## 本机工作台
+
+克隆后在项目目录执行 **`npm run studio`** 或 `node bin/video2skill.mjs studio --open`。无需 npm install。点右上角“中文”切换，按 Ctrl+C 停止。自动打开模式在一小时无接口活动后退出。只在本机使用，不要分享终端中的私有链接。
+
+1. **输入**。粘贴文章或字幕、选本机文件，也可以输入公开文章或视频网址。文章支持 Markdown、HTML、纯文本。动态网页或需要登录的内容请粘贴正文。代理网络可按需启用公共 DNS，域名会发给 Google。默认关闭。
+2. **精简**。选择仅要点、均衡或完整。预算按文本字符估算，完整保留的风险段落可能超额。点击编号回看原文和画面。可直接下载，也可把精简内容交给现有智能体。
+3. **本地模型**。打开模型设置，下载安装 Whisper Tiny、Base 或 Small 用于转写，需要 uv 或 Python 3.12。图文推理可选独立的 Qwen3-VL 2B（约 1.55 GB，需要 llama-server，Windows 会尝试使用 Ollama 自带版本）。也可用已运行的 Ollama、LM Studio、llama.cpp。
+4. **自选服务**。语音和推理各有独立的模型、地址和密钥。可选择预设或填写兼容地址。密钥不会写入配置，换地址需重新输入。云语音会上传提取的音轨。分析时有图会先发一批采样图，再把画面读数与精简文本一起发给模型，纯文本只请求一次。远端服务可能收费，请先核对接收方和内容。
+5. **导出和核验**。检查操作、前提、预期结果和不确定项，在风险核对里试生成并读回。导出保留原始步骤，分享前自行检查隐私。演练只验证文档生成与引用关系，不会运行教程命令。
+
+~~~sh
+node bin/video2skill.mjs examples/workflow-article.md --focus focused --format brief
+node bin/video2skill.mjs models
+node bin/video2skill.mjs models pull whisper:small
+node bin/video2skill.mjs models pull managed:qwen3-vl-2b
+node bin/video2skill.mjs lesson.mp4 --transcribe small --vision --frame-count 2 --provider managed --goal "用中文列出步骤和检查方法" --rehearse --out ./review
+node bin/video2skill.mjs verify ./review
+~~~
+
+MCP 里给 `compile_transcript_to_skill` 传 `text`、`article: true`、`briefOnly: true` 即可精简后交给当前智能体，无需再配一个模型。网页文章用 `video_to_skill` 的 `source` 和 `article: true`。本机输入输出须在服务工作目录内。模型推理、语音与画面默认关闭，需服务端配置并在调用时选择。[配置说明](docs/workflow.md) · [本地转写](docs/speech.md) · [语音 API](docs/speech-api.md) · [本地视觉](docs/managed.md) · [验证范围](docs/verification.md)
+
 ## 换成自己的教程
 
 ```sh
@@ -45,7 +66,7 @@ node bin/video2skill.mjs lesson.vtt --format agents-md > runbook.md
 ```
 
 - **字幕**支持 WebVTT、SRT、YouTube JSON3 和 B 站 BCC，中英文保留原文。
-- **本地视频**支持 MP4、MKV、MOV、WebM。把 `clip.vtt` 或 `clip.en.srt` 放到 `clip.mp4` 旁边。没有内置语音识别和 OCR。
+- **本地视频**支持 MP4、MKV、MOV、WebM。把 `clip.vtt` 或 `clip.en.srt` 放到 `clip.mp4` 旁边。缺少字幕时可选本地语音识别或语音接口。模型权重需另外下载。
 - **视频链接**优先从 PATH 调用 yt-dlp，可用于 B 站、Vimeo 等站点。未安装时，YouTube 会自动尝试公开页面和字幕轨，总超时 15 秒。遇到登录或同意页可能失败。能读到元数据但没有字幕时，程序会给出警告。
 - **关键帧**需要显式加 `--frames` 并安装 ffmpeg。远程视频由 yt-dlp 下载低清副本，纯 HTTP 回退会跳过抽帧。
 

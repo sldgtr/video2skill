@@ -1,7 +1,7 @@
 {
   "name": "@sldgtr/video2skill",
   "version": "1.0.0",
-  "description": "Compile tutorial captions into reviewable agent skills, JSON and runbooks.",
+  "description": "Turn articles, video, speech and captions into reviewable workflows with source references.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -17,7 +17,8 @@
   },
   "exports": "./src/index.mjs",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "studio": "node bin/video2skill.mjs studio --open"
   },
   "mcpName": "io.github.sldgtr/video2skill",
   "repository": {
@@ -43,7 +44,9 @@
     "bin",
     "src",
     "examples",
+    "docs",
     "skills",
+    ".claude-plugin/plugin.json",
     "assets/demo.gif",
     ".codex-plugin/plugin.json",
     ".mcp.json",

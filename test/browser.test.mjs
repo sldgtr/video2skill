@@ -70,3 +70,16 @@ test('skip distant captions, prose, complete checks and untimed notes', () => {
     assert.doesNotMatch(renderSkill(compileTranscript(text)), /Possible split command/);
   }
 });
+
+// Boundary cases suggested in https://dev.to/obsidianstudio/comment/41k0i
+test('split checks use the end of the cue and only a bare relative JavaScript path', () => {
+  for (const [start, match] of [['03.999',true],['04.000',true],['04.001',false]]) {
+    const {recipe,markdown}=compile(pair('node --check','index.mjs',start),'vtt');
+    assert.equal(Boolean(recipe.steps[0].reviewNote),match);
+    assert.ok(markdown.includes('1. ' + String.fromCharCode(96) + ' node --check '));
+    if (match) assert.match(markdown,/Review:.*\n2\. . index\.mjs /);
+  }
+  for (const second of ['index.mjs --watch','C:\\Users\\me\\index.mjs','my file.js','Open index.mjs']) {
+    assert.equal(compile(pair('node --check',second),'vtt').recipe.steps[0].reviewNote,undefined);
+  }
+});

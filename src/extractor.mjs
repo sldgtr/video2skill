@@ -226,7 +226,7 @@ export function extractLinks({ primeDescription = '', chapters = [], subtitles =
   }
   for (const cue of subtitles) {
     if (!cue || !cue.text) continue;
-    consume(cue.text, 'subtitle', Number.isFinite(Number(cue.startSec)) ? Number(cue.startSec) : null);
+    consume(cue.text, 'subtitle', cue.startSec != null && Number.isFinite(Number(cue.startSec)) ? Number(cue.startSec) : null);
   }
   return bucket;
 }
@@ -852,7 +852,7 @@ export function extractTutorialElements(input = {}) {
   }
   for (const cue of subtitles) {
     if (!cue || !cue.text) continue;
-    const timestampSec = Number.isFinite(Number(cue.startSec)) ? Number(cue.startSec) : null;
+    const timestampSec = cue.startSec != null && Number.isFinite(Number(cue.startSec)) ? Number(cue.startSec) : null;
     for (const command of extractCommandsFromSubtitleText(cue.text)) {
       commandRecords.push(buildCommandRecord(command, 'subtitle', timestampSec));
     }

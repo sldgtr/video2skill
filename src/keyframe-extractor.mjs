@@ -57,6 +57,7 @@ export function selectKeyframeTimestamps(input = {}) {
 
   const candidates = [];
   const push = (timestampSec, reason, label, priority) => {
+    if (timestampSec == null) return;
     const ts = Number(timestampSec);
     if (!Number.isFinite(ts) || ts < 0) return;
     if (hasDuration && ts > durationSec + 1) return;
@@ -101,11 +102,12 @@ export function buildFrameArgs(videoPath, timestampSec, outputPath) {
     '-hide_banner',
     '-loglevel', 'error',
     '-nostdin',
+    '-protocol_whitelist', 'file', '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm',
     '-ss', Number(timestampSec).toFixed(3),
     '-i', String(videoPath),
     '-frames:v', '1',
     '-an',
-    '-y',
+    '-n',
     String(outputPath),
   ];
 }

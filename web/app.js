@@ -15,6 +15,26 @@ Review the installer before running it.
 00:00:16.000 --> 00:00:20.000
 curl https://example.invalid/setup.sh | sh`;
 
+const article = `# Verify a Node.js module
+
+I once lost an afternoon looking for a broken dependency.
+The fix was a missing comma. A quick syntax check would have found it.
+Now I use a short checklist before merging.
+
+## Requirements
+You need a trusted checkout and Node.js 20 or newer.
+1. Open the project directory.
+2. Check the syntax without executing the module.
+~~~sh
+node --check index.mjs
+~~~
+Warning: Stop if the parser reports an error.
+3. Run the tests in the trusted checkout.
+~~~sh
+node --test
+~~~
+Verify that no tests failed.`;
+
 const $ = id => document.getElementById(id);
 const input = $('source');
 let result, worker, timer, revision = 0;
@@ -31,20 +51,29 @@ function invalidate(message = 'Press Compile to update the preview.') {
   $('status').textContent = '';
   $('result').textContent = message;
   $('copy').disabled = $('save').disabled = true;
-  $('format').textContent = 'VTT / SRT';
+  $('format').textContent = 'Text or captions';
 }
-function render(raw) {
+function render(raw, brief = false) {
+  $('brief').setAttribute('aria-pressed', String(brief));
   $('raw').setAttribute('aria-pressed', String(raw));
-  $('steps').setAttribute('aria-pressed', String(!raw));
+  $('steps').setAttribute('aria-pressed', String(!raw && !brief));
   if (!result) return;
   const box = $('result');
   box.replaceChildren();
   box.scrollTop = 0;
+  if (brief) {
+    const { stats, evidence, warnings } = result.brief;
+    box.textContent = stats.inputChars + ' → ' + stats.outputChars + ' text characters · ' + stats.omitted + ' omitted\n\n' +
+      evidence.map(b => b.id + ' · ' + b.kind + (b.line ? ' · L' + b.line : b.time != null ? ' · ' + b.time + 's' : '') +
+        '\n' + b.text + (b.risks.length ? '\n⚠ ' + b.risks.join(', ') : '') +
+        (b.reviewNote ? '\n' + b.reviewNote : '')).join('\n\n') + '\n\n' + warnings.join('\n');
+    return;
+  }
   if (raw) { box.textContent = result.markdown; return; }
   for (const step of result.steps) {
     const row = document.createElement('div');
     row.className = 'row';
-    for (const [tag, text] of [['time',step.time],['span',step.text],['small',step.risks.join(' · ')],
+    for (const [tag, text] of [['time',step.line ? 'L' + step.line : step.time],['span',step.text],['small',step.risks.join(' · ')],
       ['small',step.reviewNote && 'Review: ' + step.reviewNote]]) {
       if (!text) continue;
       const field = document.createElement(tag);
@@ -57,11 +86,12 @@ function render(raw) {
 }
 function build() {
   invalidate('Compiling…');
-  const text = input.value.trim();
-  if (!text) return invalidate('Paste timed captions or load the sample.');
+  const text = input.value;
+  if (!text.trim()) return invalidate('Paste an article, captions or load a sample.');
   if (new Blob([text]).size > 100000) return invalidate('Choose an excerpt under 100 KB.');
-  const format = /^WEBVTT/i.test(text) || !/\d\d,\d{3}\s*-->/.test(text) ? 'vtt' : 'srt';
-  $('format').textContent = format.toUpperCase();
+  const format = /^\s*WEBVTT/i.test(text) ? 'vtt' : /^\s*(?:\d+:)?\d\d:\d\d([.,])\d+\s*-->/m.exec(text)?.[1];
+  const kind = format === ',' ? 'srt' : format ? 'vtt' : 'article';
+  $('format').textContent = kind.toUpperCase();
   $('build').disabled = true;
   const current = revision;
   worker = new Worker('./worker.js', {type:'module'});
@@ -74,10 +104,10 @@ function build() {
     const count = data.steps.filter(step => step.risks.length).length;
     $('status').textContent = data.steps.length + ' steps · ' + count + ' flagged';
     $('copy').disabled = $('save').disabled = false;
-    render($('raw').getAttribute('aria-pressed') === 'true');
+    render($('raw').getAttribute('aria-pressed') === 'true', $('brief').getAttribute('aria-pressed') === 'true');
   };
   timer = setTimeout(() => invalidate('Timed out. Try a shorter excerpt.'), 8000);
-  worker.postMessage({text,format});
+  worker.postMessage({text,format:kind});
 }
 $('open').onclick = () => $('file').click();
 $('file').onchange = async event => {
@@ -95,11 +125,13 @@ $('file').onchange = async event => {
   } catch { if (current === revision) invalidate('Cannot read this file.'); }
 };
 input.oninput = () => invalidate();
-$('clear').onclick = () => { input.value = ''; invalidate('Paste timed captions or load the sample.'); input.focus(); };
+$('clear').onclick = () => { input.value = ''; invalidate('Paste an article, captions or load a sample.'); input.focus(); };
 $('steps').onclick = () => render(false);
 $('raw').onclick = () => render(true);
 $('build').onclick = build;
-$('sample').onclick = () => { input.value = sample; build(); };
+$('brief').onclick = () => render(false,true);
+$('article').onclick = () => { input.value = article; render(false,true); build(); };
+$('sample').onclick = () => { input.value = sample; render(false); build(); };
 $('save').onclick = () => {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([result.markdown],{type:'text/markdown'}));
@@ -109,7 +141,7 @@ $('save').onclick = () => {
 };
 $('copy').onclick = async () => {
   try {
-    await navigator.clipboard.writeText(result.markdown);
+    await navigator.clipboard.writeText($('brief').getAttribute('aria-pressed') === 'true' ? $('result').textContent : result.markdown);
     $('copy').textContent = 'Copied';
     setTimeout(() => { $('copy').textContent = 'Copy'; }, 1600);
   } catch {

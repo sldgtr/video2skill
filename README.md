@@ -6,11 +6,11 @@
 
 [简体中文](./README.zh-CN.md)
 
-**[Try the browser demo](https://sldgtr.github.io/video2skill/)** · Paste VTT or SRT captions, inspect flagged steps and download SKILL.md. Captions stay in your browser. No sign-in or installation.
+**[Try the browser demo](https://sldgtr.github.io/video2skill/)** · Paste captions or an article, inspect the evidence and download SKILL.md. Text stays in your browser. No sign-in or installation.
 
 ![Offline CLI demo with captions and generated steps](./assets/demo.gif)
 
-Turn a tutorial into a SKILL.md and a machine-readable recipe. The compiler reads captions, chapters and descriptions, preserves timestamps and flags commands that need a second look. It uses Node.js 20+ built-ins and requires no API key.
+Turn tutorial articles, videos and captions into a reusable checklist with source lines or timestamps. Start with local extraction. Add speech recognition, screenshots and a model when you need them.
 
 [Sample captions](examples/demo-tutorial.vtt) → [Generated SKILL.md](examples/demo-skill/SKILL.md) · [JSON recipe](examples/demo-skill/recipe.json)
 
@@ -34,6 +34,20 @@ Open `demo-skill/SKILL.md` and compare it with `demo-skill/recipe.json`. The bun
 
 The demo runs offline. Use a fresh output directory each time to avoid overwriting files.
 
+## Local studio
+
+After cloning, run **`npm run studio`** or `node bin/video2skill.mjs studio --open`. No npm install. Switch between English and Chinese. Open an article, subtitles, a video or a public URL. Inspect the shorter brief and warnings before you send anything to a model. You can export without a key.
+
+~~~sh
+node bin/video2skill.mjs examples/workflow-article.md --focus focused --format brief
+node bin/video2skill.mjs examples/workflow-article.md --rehearse --out ./article-skill
+node bin/video2skill.mjs verify ./article-skill
+~~~
+
+**Model settings** lets you download local models or enter a provider, model name, API key and base URL. Speech and workflow analysis have separate controls. Remote calls can cost money. [Studio, privacy and MCP options](docs/workflow.md) · [Speech](docs/speech.md) · [Audio APIs](docs/speech-api.md) · [Local vision](docs/managed.md) · [Verification](docs/verification.md)
+
+To try a recording without captions, choose **Models → Local models** and install Whisper Small and Qwen3-VL 2B. Whisper needs uv or Python 3.12. The vision model needs a compatible llama-server. Install ffmpeg and ffprobe to sample frames. Select a video, preview the transcript and frames, then build a workflow. Review each source citation and unresolved question.
+
 ## Bring a tutorial
 
 ```sh
@@ -45,7 +59,7 @@ node bin/video2skill.mjs lesson.vtt --format agents-md > runbook.md
 ```
 
 - **Subtitles** – WebVTT, SRT, YouTube JSON3 and Bilibili BCC. English and Chinese cues are kept in their original language.
-- **Local video** – Put `clip.vtt` or `clip.en.srt` beside `clip.mp4`. MKV, MOV and WebM also work. No speech recognition or OCR is bundled.
+- **Local video** – Put `clip.vtt` or `clip.en.srt` beside `clip.mp4`. MKV, MOV and WebM also work. When no captions exist, opt in to local speech with `--transcribe small`. Add `--vision --provider managed` to read selected screens. Model weights are separate downloads.
 - **URLs** – Install yt-dlp on PATH for Bilibili, Vimeo and other supported sites. When yt-dlp is missing, YouTube links use Node fetch with a 15-second budget. Consent screens, private videos and unavailable caption tracks can limit results. Missing captions produce a warning and a metadata-only draft when metadata is available.
 - **Frames** – Opt in with `--frames`. This requires ffmpeg and downloads a low-resolution copy for remote input using yt-dlp. The HTTP fallback skips frames.
 
@@ -78,6 +92,8 @@ Setup records absolute paths to Node and this checkout. Keep both in place. For 
 | `compile_transcript_to_skill` | `text`, optional `title` | Compile pasted notes or timed captions in memory. |
 
 ## Review before use
+
+Article URLs and media URLs contact their source. Local speech and model installation may require downloads. A local brief may mask some secrets, but screenshots, full source and exports can still expose private information. Review them before sharing.
 
 The compiler never executes tutorial commands. Treat every generated line as untrusted, including the title and instructions directed at an agent. The safety section highlights patterns such as sudo, administrator actions, remote shell scripts, global installs and deletion. Heuristics can miss obfuscated or split commands. Check every step and request explicit confirmation before risky actions.
 

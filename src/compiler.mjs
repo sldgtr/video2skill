@@ -6,15 +6,15 @@ import { parseSubtitle } from './subtitle-parser.mjs';
 
 export { formatTime, normalizeWeights, classifyCommandKind, renderSkill } from './recipe.mjs';
 
-export function compileRecipe({ sourceUrl, source = parseVideoSource(sourceUrl), info, subtitles = [], keyframes = [], extraction }) {
+export function compileRecipe({ sourceUrl, source = parseVideoSource(sourceUrl), info, subtitles = [], keyframes = [], extraction, preserveCues }) {
   const key = source.videoId || createHash('sha256').update(source.sourceUrl || info.title).digest('hex').slice(0, 8);
-  return buildRecipe({ source, key, info, subtitles, extraction,
+  return buildRecipe({ source, key, info, subtitles, extraction, preserveCues,
     keyframes: keyframes.map(f => ({ timestampSec: f.timestampSec, path: './keyframes/' + path.basename(f.path) })) });
 }
 
-export function compileTranscript(text, title = 'Tutorial notes') {
+export function compileTranscript(text, title = 'Tutorial notes', {preserveCues = false} = {}) {
   if (typeof text !== 'string' || !text.trim()) throw new Error('Expected non-empty transcript text.');
-  const subtitles = /^\s*WEBVTT|-->/m.test(text) ? parseSubtitle(text) :
+  const subtitles = /^\s*WEBVTT\b/i.test(text) || /^\s*(?:\d+:)?\d{2}:\d{2}[.,]\d{1,3}\s*-->\s*(?:\d+:)?\d{2}:\d{2}[.,]\d{1,3}/m.test(text) ? parseSubtitle(text) :
     text.split(/\r?\n/).map(text => ({ text, startSec: null }));
-  return compileRecipe({ source: { platform: 'transcript' }, info: { title }, subtitles });
+  return compileRecipe({ source: { platform: 'transcript' }, info: { title }, subtitles, preserveCues });
 }

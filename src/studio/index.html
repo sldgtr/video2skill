@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <title>video2skill · Workflow studio</title>
+  <link rel="stylesheet" href="./studio.css">
+  <script type="module" src="./studio.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="wrap mast-row">
+      <h1><span class="brand-mark" data-icon="mark"></span><span>video<span class="brand-two">2</span>skill</span></h1>
+      <span class="studio-name" data-zh="工作流编辑台">Workflow studio</span>
+      <div class="grow"></div>
+      <span class="session"><i data-icon="lock"></i><span data-zh="本机会话">Local session</span></span>
+      <button id="locale" class="quiet"><i data-icon="languages"></i><span>中文</span></button>
+      <button id="settings" class="outlined" aria-haspopup="dialog" disabled><i data-icon="sliders"></i><span data-zh="模型设置">Models</span></button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="notice" class="notice" role="status" hidden>
+      <span class="spin" hidden></span><span class="grow"></span>
+      <button id="retry" class="quiet" data-zh="重试" hidden>Retry</button>
+      <button id="dismiss" class="quiet" data-zh="关闭" hidden>Dismiss</button>
+    </div>
+    <div class="book">
+      <section class="sheet input-page" aria-labelledby="source-title">
+        <fieldset id="source-fields" disabled>
+          <div class="sheet-header">
+            <h2 id="source-title"><span class="number">01</span><span data-zh="输入素材">Source</span></h2>
+            <button class="outlined" id="open"><i data-icon="folder"></i><span data-zh="打开文件">Open file</span></button>
+            <input id="file" hidden type="file" accept=".md,.txt,.html,.srt,.vtt,.mp4,.mkv,.mov,.webm">
+          </div>
+          <div id="source-tabs" class="tabs" role="group" aria-labelledby="source-title">
+            <button data-kind="article" aria-pressed="true"><i data-icon="article"></i><span data-zh="文章">Article</span></button>
+            <button data-kind="captions" aria-pressed="false"><i data-icon="captions"></i><span data-zh="字幕">Captions</span></button>
+            <button data-kind="url" aria-pressed="false"><i data-icon="link"></i><span data-zh="网址">URL</span></button>
+            <button data-kind="video" aria-pressed="false"><i data-icon="video"></i><span data-zh="本机视频">Video file</span></button>
+          </div>
+
+          <div id="editor" class="editor">
+            <div class="editor-top">
+              <span id="source-info" class="mono grow"></span>
+              <button class="quiet" id="sample"><i data-icon="restore"></i><span data-zh="载入示例">Load sample</span></button>
+              <button class="quiet" id="clear"><i data-icon="erase"></i><span data-zh="清空">Clear</span></button>
+            </div>
+            <textarea id="article" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Article text" data-label="文章内容"
+              placeholder="Paste plain text, Markdown or HTML…" data-placeholder="粘贴纯文本、Markdown 或 HTML…"></textarea>
+            <textarea id="captions" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Timed captions" data-label="带时间戳的字幕"
+              placeholder="Paste WebVTT or SRT captions with timestamps…" data-placeholder="粘贴带时间戳的 WebVTT 或 SRT 字幕…" hidden></textarea>
+            <div class="url-input" id="url-input" hidden>
+              <label for="url" data-zh="公开网址">Public URL</label>
+              <input id="url" type="url" autocomplete="off" spellcheck="false" placeholder="https://…">
+              <div class="radio-row">
+                <label><input type="radio" name="url-type" value="articleUrl" checked><span data-zh="文章网页">Web article</span></label>
+                <label><input type="radio" name="url-type" value="videoUrl"><span data-zh="视频链接">Video link</span></label>
+              </div>
+              <p id="url-hint" class="hint"></p>
+              <label class="consent" id="dns-row"><input id="public-dns" type="checkbox"><span data-zh="代理网络使用公共 DNS（域名发给 Google）">Use public DNS for proxy networks · sends hostname to Google</span></label>
+            </div>
+            <button id="choose-video" class="dropzone" hidden>
+              <i data-icon="fileVideo"></i>
+              <strong id="video-name"></strong>
+              <span id="video-info" class="hint"></span>
+            </button>
+            <div class="file-drop" hidden><i data-icon="folder"></i><span data-zh="松开以打开文件">Drop to open file</span></div>
+          </div>
+
+          <div id="video-settings" class="video-settings" hidden>
+            <div class="video-row">
+              <label><span data-zh="缺字幕时转写">Speech fallback</span>
+                <select id="transcribe"><option value="" data-zh="关闭">Off</option></select>
+              </label>
+              <label><span data-zh="语音语言">Language</span><select id="language">
+                <option value="auto" data-zh="自动检测">Auto</option>
+                <option value="en">English</option><option value="zh">中文</option>
+                <option value="ja">日本語</option><option value="ko">한국어</option>
+                <option value="es">Español</option><option value="fr">Français</option>
+                <option value="de">Deutsch</option><option value="pt">Português</option>
+                <option value="ru">Русский</option><option value="it">Italiano</option>
+              </select></label>
+              <label><span data-zh="截取画面">Frames</span><select id="frames">
+                <option value="0" data-zh="关闭">Off</option>
+                <option>1</option><option>2</option><option>3</option>
+                <option>4</option><option>5</option><option>6</option>
+              </select></label>
+            </div>
+            <div class="video-note">
+              <span id="video-hint" class="hint grow"></span>
+              <button class="quiet text-link" id="speech-models"><i data-icon="download"></i><span data-zh="语音模型">Speech models</span></button>
+            </div>
+            <details id="speech-api" hidden open>
+              <summary><span id="speech-target"></span></summary>
+              <div class="speech-grid">
+                <label><span data-zh="语音服务商">Speech provider</span><select id="speech-provider"></select></label>
+                <label><span data-zh="转写模型">Speech model</span><input id="speech-model" type="text" autocomplete="off" spellcheck="false" maxlength="256"></label>
+                <label><span data-zh="语音接口地址">Speech base URL</span><input id="speech-endpoint" type="url" autocomplete="off" spellcheck="false" maxlength="2048" placeholder="https://…/v1"></label>
+                <label><span data-zh="语音专用密钥">Speech API key</span><input id="speech-key" type="password" autocomplete="off" spellcheck="false" maxlength="4096"></label>
+              </div>
+              <p class="hint" id="speech-disclosure"></p>
+              <label class="consent" id="speech-consent-row" hidden><input type="checkbox" id="speech-consent"><span data-zh="我同意在缺字幕时把音轨发送至此地址，并承担可能的费用。">If captions are missing, I approve sending the audio to this endpoint and accept possible charges.</span></label>
+            </details>
+          </div>
+
+          <div class="selection-row">
+            <label for="focus"><span data-zh="保留内容">Selection</span>
+              <select id="focus">
+                <option value="focused" data-zh="仅要点">Focused</option>
+                <option value="balanced" data-zh="均衡" selected>Balanced</option>
+                <option value="full" data-zh="全部内容">Full text</option>
+              </select>
+            </label>
+            <label for="budget"><span data-zh="字符上限">Character limit</span>
+              <input type="number" id="budget" min="100" max="100000" step="1" value="6000" required>
+            </label>
+          </div>
+          <p class="hint" id="focus-hint"></p>
+          <div class="actions">
+            <button class="primary grow" id="prepare"><span data-zh="整理并预览">Prepare preview</span><i data-icon="arrow"></i></button>
+          </div>
+        </fieldset>
+      </section>
+
+      <section class="sheet review-page" aria-labelledby="review-title">
+        <div class="sheet-header">
+          <h2 id="review-title"><span class="number">02</span><span data-zh="核对与导出">Review</span></h2>
+          <button class="risk" id="risk" hidden><i data-icon="shield"></i><span></span></button>
+        </div>
+        <div id="views" class="tabs" role="group" aria-labelledby="review-title">
+          <button data-view="workflow" aria-pressed="false" data-zh="工作流" hidden>Workflow</button>
+          <button data-view="evidence" aria-pressed="true" data-zh="精简证据">Evidence</button>
+          <button data-view="steps" aria-pressed="false" data-zh="全部步骤">All steps</button>
+          <button data-view="markdown" aria-pressed="false">Markdown</button>
+          <button data-view="json" aria-pressed="false">JSON</button>
+        </div>
+        <div class="metrics" id="metrics" hidden>
+          <div><span data-zh="原始字符">Input chars</span><strong id="input-count"></strong></div>
+          <i data-icon="arrow"></i>
+          <div><span data-zh="保留字符">Selected</span><strong id="output-count"></strong></div>
+          <div><span data-zh="省略段落">Omitted</span><strong id="omitted"></strong></div>
+          <div><span data-zh="画面">Frames</span><strong id="frame-count"></strong></div>
+        </div>
+        <div id="review" class="review" tabindex="0" role="region" aria-labelledby="review-title">
+          <div id="empty" class="empty"><i data-icon="article"></i><strong data-zh="正在载入示例…">Loading sample…</strong></div>
+        </div>
+        <div class="review-foot">
+          <button class="quiet" id="notes" hidden><i data-icon="info"></i><span></span></button>
+          <div class="grow"></div>
+          <button class="quiet" id="copy" disabled><i data-icon="copy"></i><span data-zh="复制当前页">Copy view</span></button>
+        </div>
+        <div class="actions">
+          <button class="outlined" id="save-md" disabled><i data-icon="download"></i>SKILL.md</button>
+          <button class="outlined" id="save-json" disabled><i data-icon="download"></i>JSON</button>
+          <button class="ink grow" id="build" disabled aria-haspopup="dialog"><i data-icon="flow"></i><span data-zh="生成工作流">Build workflow</span></button>
+        </div>
+      </section>
+    </div>
+    <footer>
+      <span><i data-icon="shield"></i><span data-zh="导出无需调用模型。分享前请检查原文中的敏感信息。">Export without a model. Check the full source for secrets before sharing.</span></span>
+      <span data-zh="教程中的命令不会自动执行。">Tutorial commands never run here.</span>
+    </footer>
+  </main>
+
+  <dialog id="panel" aria-labelledby="panel-title">
+    <div class="drawer">
+      <div class="drawer-head">
+        <h2 id="panel-title" data-zh="模型设置">Models</h2>
+        <button class="quiet icon-button" id="close" aria-label="Close" data-label="关闭"><i data-icon="x"></i></button>
+      </div>
+      <div class="tabs" id="panel-tabs">
+        <button data-panel="reason" aria-pressed="true"><i data-icon="flow"></i><span data-zh="生成工作流">Build workflow</span></button>
+        <button data-panel="downloads" aria-pressed="false"><i data-icon="download"></i><span data-zh="本地模型">Local models</span></button>
+      </div>
+      <div class="drawer-body">
+        <fieldset class="pane" id="reason-fields">
+          <label><span data-zh="服务商">Provider</span><select id="provider"></select></label>
+          <label><span data-zh="模型">Model</span><input type="text" id="model" autocomplete="off" spellcheck="false" maxlength="256" list="installed-models"></label>
+          <datalist id="installed-models"></datalist>
+          <label id="installed-row" hidden><span data-zh="本机 Ollama 模型">Installed in Ollama</span><select id="installed-choice"></select></label>
+          <div id="runtime" class="runtime" hidden>
+            <span id="runtime-info" class="hint grow"></span>
+            <button class="quiet text-link" id="manage"><span data-zh="管理模型">Manage</span><i data-icon="arrow"></i></button>
+          </div>
+          <div id="api-fields" class="pane">
+            <label><span data-zh="接口地址">Base URL</span><input type="url" id="endpoint" autocomplete="off" spellcheck="false" maxlength="2048" placeholder="https://…/v1"></label>
+            <label><span data-zh="API 密钥">API key</span><input type="password" id="key" autocomplete="off" spellcheck="false" maxlength="4096"></label>
+            <p class="hint" data-zh="密钥只留在本页内存中，切换服务商或修改地址会清空。">Keys stay in page memory and clear when the provider or address changes.</p>
+          </div>
+          <label><span data-zh="需求（可选）">Goal (optional)</span>
+            <textarea id="goal" rows="3" maxlength="1000" placeholder="Example: Write a setup checklist for a first-time user." data-placeholder="例如，整理一份新手能照做的安装清单。"></textarea>
+          </label>
+          <div class="destination" id="destination">
+            <strong id="target"></strong>
+            <p id="payload"></p>
+            <p id="cost"></p>
+            <label class="consent" id="consent-row" hidden><input id="consent" type="checkbox"><span data-zh="我已核对发送内容，同意发往此地址并承担可能的费用。">I reviewed this input and approve sending it to this endpoint, including possible charges.</span></label>
+          </div>
+          <button class="ink" id="reason" disabled><i data-icon="flow"></i><span data-zh="生成工作流">Build workflow</span></button>
+        </fieldset>
+        <fieldset class="pane" id="download-fields" hidden>
+          <p class="hint" data-zh="点击下载后才会联网。体积为估算值，运行环境还需要额外空间。">Downloads start only when you click Download. Sizes are approximate and exclude runtime dependencies.</p>
+          <label><span data-zh="可下载模型">Available models</span><select id="package"></select></label>
+          <div class="package-info">
+            <strong id="package-size"></strong>
+            <p id="package-need"></p>
+            <p id="package-state"></p>
+          </div>
+          <button class="ink" id="install"><i data-icon="download"></i><span data-zh="下载模型">Download model</span></button>
+          <button id="refresh" class="outlined"><i data-icon="restore"></i><span data-zh="重新检查本机模型">Check installed models</span></button>
+        </fieldset>
+      </div>
+      <div id="panel-notice" class="notice" role="status" hidden><span class="spin" hidden></span><span class="grow"></span></div>
+    </div>
+  </dialog>
+
+  <dialog id="inspector" aria-labelledby="inspect-title">
+    <div class="drawer-head">
+      <h2 id="inspect-title"></h2>
+      <button id="inspect-close" class="quiet icon-button" aria-label="Close" data-label="关闭"><i data-icon="x"></i></button>
+    </div>
+    <div id="inspected"></div>
+  </dialog>
+</body>
+</html>

@@ -1,3 +1,8 @@
+import { createHash } from 'node:crypto';
+import { compileArticle } from './brief.mjs';
+import { fetchArticle } from './article-fetch.mjs';
+import { transcribeLocal } from './speech.mjs';
+import { readFrames } from './vision.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import { readFile, readdir, stat, mkdtemp, rm, mkdir } from 'node:fs/promises';
@@ -12,7 +17,7 @@ import { extractTutorialElements } from './extractor.mjs';
 
 const SIDECAR_SUBTITLE_EXTENSIONS = ['.vtt', '.srt', '.json3', '.bcc'];
 
-async function loadSidecarSubtitles(localVideoPath) {
+async function loadSidecarSubtitles(localVideoPath, workspaceOnly) {
   const dir = path.dirname(localVideoPath);
   const base = path.basename(localVideoPath, path.extname(localVideoPath));
   let names;
@@ -29,8 +34,10 @@ async function loadSidecarSubtitles(localVideoPath) {
       return aExact - bExact || a.localeCompare(b);
     });
   for (const name of candidates) {
+    const sibling = path.join(dir, name);
+    if (workspaceOnly) await safePath(sibling, true);
     try {
-      const cues = await parseSubtitleFile(path.join(dir, name));
+      const cues = await parseSubtitleFile(sibling);
       if (cues.length) return cues;
     } catch {
       // Try the next matching sidecar.
@@ -42,6 +49,24 @@ async function loadSidecarSubtitles(localVideoPath) {
 export async function ingest(input, options = {}) {
   const { demo, inspect, frames, outDir, runner = createYtDlpRunner(), tempDir = os.tmpdir() } = options;
   const warnings = [];
+  const speechRequested = options.transcribe || options.speechApi;
+  if (options.transcribe && options.speechApi) throw new Error('Choose local transcription or a speech API, not both.');
+  if (options.workspaceOnly && !demo && !/^https?:/i.test(input)) await safePath(input, true);
+  if (!demo && (options.article || (!/^https?:/i.test(input) && /\.(?:md|markdown|txt|html?)$/i.test(input)))) {
+    if (frames || options.capture || speechRequested) throw new Error('Frames and transcription require video input.');
+    let text, format, url;
+    if (/^https?:\/\//i.test(input)) {
+      ({text, format, url} = await (options.fetchArticle || fetchArticle)(input, { publicDns: options.publicDns }));
+    } else {
+      if (!/\.(?:md|markdown|txt|html?)$/i.test(input)) throw new Error('Choose an article URL, Markdown, text or HTML file.');
+      const file = await stat(input);
+      if (!file.isFile() || file.size > 2 * 1024 * 1024) throw new Error('Choose a text file up to 2 MiB.');
+      text = await readFile(input, 'utf8');
+      format = /\.html?$/i.test(input) ? 'html' : /\.txt$/i.test(input) ? 'text' : 'markdown';
+    }
+    return compileArticle(text, { format, sourceUrl: url, key: createHash('sha256').update(text).digest('hex').slice(0,8) });
+  }
+  let speech = false;
   let source, info, videoPath, temp, fallback = false, subtitles = [], keyframes = [];
   const scratch = async () => temp ??= await mkdtemp(path.join(tempDir, 'video2skill-'));
   try {
@@ -57,9 +82,10 @@ export async function ingest(input, options = {}) {
       source = parseVideoSource(input);
       if (source.platform === 'local') {
         videoPath = source.localPath;
+        if (options.workspaceOnly) await safePath(videoPath, true);
         if (!(await stat(videoPath)).isFile()) throw new Error('Expected a video file.');
         info = { title: path.parse(videoPath).name };
-        subtitles = options.subtitles ?? await loadSidecarSubtitles(videoPath);
+        subtitles = options.subtitles ?? await loadSidecarSubtitles(videoPath, options.workspaceOnly);
         if (!subtitles.length && options.transcribeHook) subtitles = await options.transcribeHook({ videoPath });
         if (typeof subtitles === 'string') subtitles = parseSubtitle(subtitles);
       } else {
@@ -79,12 +105,41 @@ export async function ingest(input, options = {}) {
         }
       }
     }
-    if (!subtitles.length) warnings.push('No captions read. Steps and risk review cover metadata only.');
+    const remoteVideo = !['demo','local'].includes(source.platform);
+    const needsAudio = !subtitles.length && speechRequested && !inspect;
+    if ((needsAudio || options.capture) && !videoPath) {
+      if (!remoteVideo || fallback) throw new Error('Supply local video or install yt-dlp for audio and frames.');
+      videoPath = await runner.downloadVideo(source.sourceUrl, { dir: await scratch() });
+    }
+    if (needsAudio) {
+      if (options.speechApi) {
+        const transcribe = options.transcribeApi || (await import('./speech-api.mjs')).transcribeApi;
+        subtitles = await transcribe({ ...options.speechApi, videoPath, language: options.language });
+        if (subtitles.some(cue => cue.startSec == null)) {
+          // Sorting a mixture of timed and untimed cues would reorder actions.
+          subtitles = subtitles.map(cue => ({...cue, startSec:null, endSec:null}));
+          warnings.push('Speech API returned untimed text. Preserved recording order without timestamps.');
+        }
+      } else {
+        subtitles = await (options.transcribeLocal || transcribeLocal)({
+          videoPath, model: options.transcribe, language: options.language
+        });
+      }
+      speech = true;
+    }
+    if (!subtitles.length) warnings.push('No captions read. Transcript steps and risk review cover metadata only.');
     const extraction = extractTutorialElements({ ...info, subtitles });
+    if (options.capture && !inspect) {
+      const samples = await readFrames({videoPath, info, extraction, subtitles, dir: await scratch(),
+        count: options.frameCount, executor: options.ffmpegExecutor });
+      options.capture(samples);
+    }
     if (frames && !inspect && !fallback && outDir && (videoPath || !['local', 'demo'].includes(source.platform))) {
       const timestamps = selectKeyframeTimestamps({ ...extraction, subtitles, durationSec: info.durationSec });
       if (timestamps.length) {
-        const outputDir = path.join(await safePath(outDir), 'keyframes');
+        const target = await safePath(outDir, options.workspaceOnly);
+        await mkdir(target, { recursive: true });
+        const outputDir = path.join(target, 'keyframes');
         await mkdir(outputDir);
         try {
           videoPath ??= await runner.downloadVideo(source.sourceUrl, { dir: await scratch() });
@@ -92,7 +147,8 @@ export async function ingest(input, options = {}) {
         } catch (error) { warnings.push('Keyframes skipped: ' + error.message); }
       }
     }
-    return { ...compileRecipe({ source, info, subtitles, extraction, keyframes }), warnings };
+    return { ...compileRecipe({ source, info, subtitles, extraction, keyframes, preserveCues: options.preserveCues }), warnings,
+      ...(speech && { transcription: { engine: options.speechApi ? 'speech-api/' + options.speechApi.provider : 'faster-whisper', language: options.language || 'auto', cues: subtitles.length } }) };
   } finally {
     if (temp) await rm(temp, { recursive: true, force: true });
   }
