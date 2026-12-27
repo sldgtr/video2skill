@@ -85,7 +85,7 @@ node bin/video2skill.mjs lesson.vtt --format agents-md > runbook.md
 ```
 
 - **Subtitles** – WebVTT, SRT, YouTube JSON3 and Bilibili BCC. English and Chinese cues are kept in their original language.
-- **Local video** – Put `clip.vtt` or `clip.en.srt` beside `clip.mp4`. MKV, MOV and WebM also work. When no captions exist, opt in to local speech with `--transcribe small`. Add `--vision --provider managed` to read selected screens. Model weights are separate downloads.
+- **Local video** – For `clip.mp4`, exact matches like `clip.vtt` come first, followed by language and caption variants like `clip.en.srt` or `clip.zh-Hans.forced.srt`. A longer video name takes priority, so `clip.en.mp4` gets `clip.en.srt` if both videos exist. MKV, MOV and WebM also work. When no captions exist, opt in to local speech with `--transcribe small`. Add `--vision --provider managed` to read selected screens. Model weights are separate downloads.
 - **URLs** – Install yt-dlp on PATH for Bilibili, Vimeo and other supported sites. When yt-dlp is missing, YouTube links use Node fetch with a 15-second budget. Consent screens, private videos and unavailable caption tracks can limit results. Missing captions produce a warning and a metadata-only draft when metadata is available.
 - **Frames** – Opt in with `--frames`. This requires ffmpeg and uses yt-dlp for supported video platforms. Direct video file links use the built-in downloader (512 MiB limit). The HTTP fallback skips frames.
 

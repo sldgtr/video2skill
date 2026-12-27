@@ -92,7 +92,7 @@ node bin/video2skill.mjs lesson.vtt --format agents-md > runbook.md
 ```
 
 - **字幕**支持 WebVTT、SRT、YouTube JSON3 和 B 站 BCC，中英文保留原文。
-- **本地视频**支持 MP4、MKV、MOV、WebM。把 `clip.vtt` 或 `clip.en.srt` 放到 `clip.mp4` 旁边。缺少字幕时可选本地语音识别或语音接口。模型权重需另外下载。
+- **本地视频**支持 MP4、MKV、MOV、WebM。`clip.mp4` 优先读取同目录的 `clip.vtt` 等同名字幕，再尝试带语言或字幕标记的 `clip.en.srt`、`clip.zh-Hans.forced.srt` 等文件。如果还有 `clip.en.mp4`，则 `clip.en.srt` 归它使用。缺少字幕时可选本地语音识别或语音接口。模型权重需另外下载。
 - **视频链接**优先从 PATH 调用 yt-dlp，可用于 B 站、Vimeo 等站点。未安装时，YouTube 会自动尝试公开页面和字幕轨，总超时 15 秒。遇到登录或同意页可能失败。能读到元数据但没有字幕时，程序会给出警告。
 - **关键帧**需要显式加 `--frames` 并安装 ffmpeg。支持的视频平台由 yt-dlp 下载，平台的纯 HTTP 回退会跳过抽帧。视频文件直链走内置下载器，上限 512 MiB。
 

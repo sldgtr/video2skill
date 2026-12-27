@@ -6,7 +6,7 @@ import { readFrames } from './vision.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import { readFile, readdir, stat, mkdtemp, rm, mkdir } from 'node:fs/promises';
-import { parseVideoSource } from './url-parser.mjs';
+import { LOCAL_VIDEO_EXTENSIONS, parseVideoSource } from './url-parser.mjs';
 import { parseSubtitle, parseSubtitleFile, parseVtt } from './subtitle-parser.mjs';
 import { createYtDlpRunner } from './ytdlp-runner.mjs';
 import { fetchYouTube } from './youtube-fallback.mjs';
@@ -17,17 +17,41 @@ import { extractTutorialElements } from './extractor.mjs';
 
 const SIDECAR_SUBTITLE_EXTENSIONS = ['.vtt', '.srt', '.json3', '.bcc'];
 
+const languageTag = /^[a-z]{2,3}(?:[-_][a-z]{4})?(?:[-_](?:[a-z]{2}|[0-9]{3}))?(?:-orig)?$/i;
+const captionFlag = /^(?:default|forced|sdh|cc|hi|auto|manual|captions|subtitles)$/i;
+
+function matchesSidecar(name, base, videoStems) {
+  const ext = path.extname(name);
+  if (!SIDECAR_SUBTITLE_EXTENSIONS.includes(ext.toLowerCase())) return false;
+  const stem = name.slice(0, -ext.length);
+  if (stem === base) return true;
+  if (!stem.startsWith(base + '.')) return false;
+
+  // A longer video stem owns its captions, even if it looks like a language or flag.
+  let prefix = base;
+  for (const part of stem.slice(base.length + 1).split('.')) {
+    prefix += '.' + part;
+    if (videoStems.has(prefix) || !(languageTag.test(part) || captionFlag.test(part))) return false;
+  }
+  return true;
+}
+
 async function loadSidecarSubtitles(localVideoPath, workspaceOnly, cueOptions) {
   const dir = path.dirname(localVideoPath);
   const base = path.basename(localVideoPath, path.extname(localVideoPath));
   let names;
   try {
-    names = await readdir(dir);
+    names = (await readdir(dir, { withFileTypes: true }))
+      .filter(entry => entry.isFile() || entry.isSymbolicLink())
+      .map(entry => entry.name);
   } catch {
     return [];
   }
+  const videoStems = new Set(names
+    .filter(name => LOCAL_VIDEO_EXTENSIONS.includes(path.extname(name).toLowerCase()))
+    .map(name => path.parse(name).name));
   const candidates = names
-    .filter((name) => name.startsWith(`${base}.`) && SIDECAR_SUBTITLE_EXTENSIONS.includes(path.extname(name).toLowerCase()))
+    .filter(name => matchesSidecar(name, base, videoStems))
     .sort((a, b) => {
       const aExact = a === `${base}${path.extname(a)}` ? 0 : 1;
       const bExact = b === `${base}${path.extname(b)}` ? 0 : 1;
