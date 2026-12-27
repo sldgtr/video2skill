@@ -8,7 +8,7 @@
 
 **[在线试用](https://sldgtr.github.io/video2skill/)** · 粘贴文章、VTT 或 SRT 字幕，查看精简内容、检查风险提示并下载 SKILL.md。文本只在浏览器本地处理，无需登录或安装。
 
-**[下载 v1.2.0](https://github.com/sldgtr/video2skill/releases/download/v1.2.0/video2skill-1.2.0.zip)** · 解压后用 Node.js 20+ 执行 `node bin/video2skill.mjs studio --open`。
+**[下载 v1.2.1](https://github.com/sldgtr/video2skill/releases/download/v1.2.1/video2skill-1.2.1.zip)** · 解压后用 Node.js 20+ 执行 `node bin/video2skill.mjs studio --open`。
 
 ![本机工作台从无声录屏中读取选项和数值](./assets/studio-result.png)
 
@@ -40,7 +40,7 @@ node bin/video2skill.mjs --demo --out ./demo-skill
 
 ## 用当前源码学一遍教程
 
-在解压后的 v1.2.0 目录或源码仓库中运行以下命令。前两条从本地文章生成技能并校验，第三条在临时目录核对文件复制结果。
+在解压后的 v1.2.1 目录或源码仓库中运行以下命令。前两条从本地文章生成技能并校验，第三条在临时目录核对文件复制结果。
 
 ~~~sh
 node bin/video2skill.mjs learn examples/workflow-article.md --mode host --out first-lesson

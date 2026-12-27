@@ -1,6 +1,6 @@
 # Learn one tutorial
 
-Start with a public tutorial you can process or a local file. Use the v1.2.0 ZIP or a checkout. The hosted demo handles text only.
+Start with a public tutorial you can process or a local file. Use the v1.2.1 ZIP or a checkout. The hosted demo handles text only.
 
 ## Try it without an account
 
@@ -20,7 +20,7 @@ node bin/video2skill.mjs learn tutorial.mp4 --goal "Keep exact settings and note
 node bin/video2skill.mjs learn tutorial.vtt --segment-seconds 180 --mode host --format brief
 ~~~
 
-- Local media can use adjacent subtitles. If missing, automatic local mode can use an installed [Whisper model](speech.md). Choose `--transcribe small` for a specific installed model. Use `--mode host` without a transcription option to avoid automatic inference.
+- For `lesson.mp4`, the reader tries an exact match such as `lesson.srt` before variants such as `lesson.zh-Hans.forced.srt`. It skips `lesson.part2.srt` and reserves `lesson.en.srt` for `lesson.en.mp4` when that video is present. If no matching subtitles exist, automatic local mode can use an installed [Whisper model](speech.md). Choose `--transcribe small` for a specific installed model. Use `--mode host` without a transcription option to avoid automatic inference.
 - Use FFmpeg and the managed vision model for silent recordings. The [frame selector](frames.md) looks at low-resolution changes and timed cues. `--max-frames` sets a ceiling of 1–36. `--no-frames` skips visual analysis. A brief transition, a few changed digits or a repeated screen can be missed.
 - Segments follow chapters, headings, elapsed time and evidence limits. The default interval is 300 seconds. `--segment-seconds` accepts 15–3600. One short chapter can cover several actions. Several excerpts can refer to the same caution. Text references start with S, images with F and segments with C.
 - Public links include supported video sites and direct HTTP(S) files with a path ending in `.mp4`, `.mov`, `.mkv` or `.webm`. The direct downloader checks each redirect, content type and container header, with limits of 512 MiB and 120 seconds. Do not supply credentials or signed private links. Web pages require readable article text. Dynamic or authenticated pages are better handled by pasting text you are allowed to share.

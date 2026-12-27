@@ -8,7 +8,7 @@
 
 **[Try the browser demo](https://sldgtr.github.io/video2skill/)** · Paste captions or an article, inspect the evidence and download SKILL.md. Text stays in your browser. No sign-in or installation.
 
-**[Download v1.2.0](https://github.com/sldgtr/video2skill/releases/download/v1.2.0/video2skill-1.2.0.zip)** · Extract the ZIP and run `node bin/video2skill.mjs studio --open` with Node.js 20+.
+**[Download v1.2.1](https://github.com/sldgtr/video2skill/releases/download/v1.2.1/video2skill-1.2.1.zip)** · Extract the ZIP and run `node bin/video2skill.mjs studio --open` with Node.js 20+.
 
 ![Local studio reading the selection mode and character limit from a silent recording](./assets/studio-result.png)
 
@@ -40,7 +40,7 @@ The demo runs offline. Use a fresh output directory each time to avoid overwriti
 
 ## Learn a tutorial from this checkout
 
-Try these commands in the extracted v1.2.0 ZIP or in a checkout. The first two create and verify a skill from a local article. The third checks the copy-and-compare example in a temporary directory.
+Try these commands in the extracted v1.2.1 ZIP or in a checkout. The first two create and verify a skill from a local article. The third checks the copy-and-compare example in a temporary directory.
 
 ~~~sh
 node bin/video2skill.mjs learn examples/workflow-article.md --mode host --out first-lesson

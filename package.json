@@ -1,6 +1,6 @@
 {
   "name": "@sldgtr/video2skill",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Turn articles, video, speech and captions into reviewable workflows with source references.",
   "license": "MIT",
   "type": "module",
