@@ -1,6 +1,6 @@
 # Learn one tutorial
 
-Start with a public tutorial you can process or a local file. Use the v1.2.1 ZIP or a checkout. The hosted demo handles text only.
+Start with a public tutorial you can process or a local file. Use the v1.3.0 ZIP or a checkout. The hosted demo handles text only.
 
 ## Try it without an account
 
@@ -23,7 +23,7 @@ node bin/video2skill.mjs learn tutorial.vtt --segment-seconds 180 --mode host --
 - For `lesson.mp4`, the reader tries an exact match such as `lesson.srt` before variants such as `lesson.zh-Hans.forced.srt`. It skips `lesson.part2.srt` and reserves `lesson.en.srt` for `lesson.en.mp4` when that video is present. If no matching subtitles exist, automatic local mode can use an installed [Whisper model](speech.md). Choose `--transcribe small` for a specific installed model. Use `--mode host` without a transcription option to avoid automatic inference.
 - Use FFmpeg and the managed vision model for silent recordings. The [frame selector](frames.md) looks at low-resolution changes and timed cues. `--max-frames` sets a ceiling of 1–36. `--no-frames` skips visual analysis. A brief transition, a few changed digits or a repeated screen can be missed.
 - Segments follow chapters, headings, elapsed time and evidence limits. The default interval is 300 seconds. `--segment-seconds` accepts 15–3600. One short chapter can cover several actions. Several excerpts can refer to the same caution. Text references start with S, images with F and segments with C.
-- Public links include supported video sites and direct HTTP(S) files with a path ending in `.mp4`, `.mov`, `.mkv` or `.webm`. The direct downloader checks each redirect, content type and container header, with limits of 512 MiB and 120 seconds. Do not supply credentials or signed private links. Web pages require readable article text. Dynamic or authenticated pages are better handled by pasting text you are allowed to share.
+- Public links include supported video sites, direct HTTP(S) files with a path ending in `.mp4`, `.mov`, `.mkv` or `.webm`, and public X/Twitter status links (see [below](#public-xtwitter-status-links)). The direct downloader checks each redirect, content type and container header, with limits of 512 MiB and 120 seconds. Do not supply credentials or signed private links. Web pages require readable article text. Dynamic or authenticated pages are better handled by pasting text you are allowed to share.
 - Compare the settings with the original video. A button visible in a frame is not proof that someone clicked it. A local model can confuse sample text with the surrounding controls. Treat warnings about missed actions, uncertain readings and unsupported numbers as reasons to review.
 
 To see an image plan before inference, use the regular command with `--format brief`. The learning shortcut forces `--format brief` to host mode, which does not sample frames.
@@ -31,6 +31,20 @@ To see an image plan before inference, use the regular command with `--format br
 ~~~sh
 node bin/video2skill.mjs tutorial.mp4 --vision --frame-count auto --max-frames 9 --format brief
 ~~~
+
+## Public X/Twitter status links
+
+A public `x.com` or `twitter.com` URL ending in `/video/1` goes to yt-dlp. For a known video on an ordinary status URL, choose **Video link** in Studio or set `kind: "video"` in MCP. Neither route needs FxTwitter.
+
+For automatic detection on an ordinary status URL, allow a lookup with FxTwitter. The lookup sends the public author and post ID, dropping tracking parameters. Only submit public posts you can process. If the service is unavailable, paste the text or use a local file.
+
+- Run `node bin/video2skill.mjs learn "https://x.com/USER/status/ID" --x-posts --mode host --out x-review` with the actual username and numeric status ID.
+- On an MCP server, set `VIDEO2SKILL_X_POSTS=1` in the server environment. Tool callers cannot grant this permission.
+- In Studio, choose **Web article** and check the FxTwitter box to read the text. Changing the URL clears consent.
+
+Automatic mode keeps long articles even when they embed videos. Other posts containing video go to yt-dlp. To read just the post text, pass `--article --x-posts` or use MCP `kind: "article"` with server permission. Default review keeps prose and gallery links together. A smaller budget or focused selection may omit material. Image links and embedded video markers indicate where to look in the original. The reader does not inspect those attachments or fetch replies.
+
+If a proxy returns synthetic IPs, you can opt into Google DNS for the lookup host alone with `VIDEO2SKILL_PUBLIC_DNS_HOSTS=api.fxtwitter.com`. Append the hostname to an existing comma-separated list if needed. This sends that hostname to Google and leaves yt-dlp networking unchanged.
 
 ## Paste a timed transcript
 

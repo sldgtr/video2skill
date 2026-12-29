@@ -8,7 +8,7 @@
 
 **[在线试用](https://sldgtr.github.io/video2skill/)** · 粘贴文章、VTT 或 SRT 字幕，查看精简内容、检查风险提示并下载 SKILL.md。文本只在浏览器本地处理，无需登录或安装。
 
-**[下载 v1.2.1](https://github.com/sldgtr/video2skill/releases/download/v1.2.1/video2skill-1.2.1.zip)** · 解压后用 Node.js 20+ 执行 `node bin/video2skill.mjs studio --open`。
+**[下载 v1.3.0](https://github.com/sldgtr/video2skill/releases/download/v1.3.0/video2skill-1.3.0.zip)** · 解压后用 Node.js 20+ 执行 `node bin/video2skill.mjs studio --open`。
 
 ![本机工作台从无声录屏中读取选项和数值](./assets/studio-result.png)
 
@@ -40,7 +40,7 @@ node bin/video2skill.mjs --demo --out ./demo-skill
 
 ## 用当前源码学一遍教程
 
-在解压后的 v1.2.1 目录或源码仓库中运行以下命令。前两条从本地文章生成技能并校验，第三条在临时目录核对文件复制结果。
+在解压后的 v1.3.0 目录或源码仓库中运行以下命令。前两条从本地文章生成技能并校验，第三条在临时目录核对文件复制结果。
 
 ~~~sh
 node bin/video2skill.mjs learn examples/workflow-article.md --mode host --out first-lesson
@@ -49,6 +49,14 @@ node bin/video2skill.mjs learn examples/practice/pass.md --mode host --practice 
 ~~~
 
 `learn` 能接收[文章、字幕、本机视频和公开直链](docs/learn.md)，根据[画面变化和字幕](docs/frames.md)选取截图，[按章节整理](docs/segments.md)后保留时间和来源。纯画面视频需要 FFmpeg 和[本地视觉模型](docs/managed.md)。[受控验证](docs/practice.md)只在临时目录里检查支持的文件操作，不运行教程脚本。
+
+### 读取 X 和 Twitter 公开帖
+
+已知是视频时，直接用带 `/video/1` 的链接，或在 MCP 指定 `kind: "video"`，由 yt-dlp 读取视频。
+
+普通帖子链接需要[允许 FxTwitter 解析](docs/learn.md#public-xtwitter-status-links)。命令行给 `learn` 加 `--x-posts`，MCP 在服务端设置 `VIDEO2SKILL_X_POSTS=1`，工作台在“文章网页”下勾选授权。解析服务会收到公开作者和帖子编号，链接中的跟踪参数会先去掉。私密内容请直接粘贴到本机工作台。
+
+插件按原文顺序保留正文、图片链接和嵌入视频的位置，图片内容需要对照原帖核实。无旁白的视频会标明截图时间，请回看原帧再判断操作意图和结果。
 
 [13 秒工作台实录](assets/source-practice.gif)用的是[漏建目录的教程](examples/practice/repair.md)。原版复制失败，修订版先补建目录，再核对两个文件，验证通过后可单独下载。
 
@@ -122,7 +130,7 @@ Antigravity CLI 和 DeepSeek Harness 分别指定 `--agent antigravity` 和 `--a
 
 | 工具 | 参数 | 结果 |
 |---|---|---|
-| `learn_tutorial` | `source`，可选 `goal`、`kind`、`outDir` | 返回带出处的草稿材料或任务票据。可用 `practice` 验证支持的原始操作。 |
+| `learn_tutorial` | `source`，可选 `goal`、`kind`、`outDir` | 返回带出处的草稿材料或任务票据。可用 `practice` 验证支持的原始操作。自动解析 X 帖子需服务端设置 `VIDEO2SKILL_X_POSTS=1`。 |
 | `learn_result` | `ticket`，可选 `page`、`waitSeconds` | 在原会话中取回处理结果或下一章。 |
 | `inspect_video_tutorial` | `source` | 只读预览标题、章节、工具和风险。远程 yt-dlp 预览仅检查元数据。 |
 | `video_to_skill` | `source`、可选 `outDir` | 手册、结构化步骤和风险清单。写入范围限服务工作目录内。 |

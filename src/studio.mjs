@@ -5,6 +5,7 @@ import { createWriteStream } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { isDirectMediaUrl } from './article-fetch.mjs';
+import { isXHost, parseXStatusUrl } from './x-status.mjs';
 import { tmpdir } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
@@ -20,7 +21,8 @@ import { rehearse, verifyRecipe } from './verify.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html']], ['/studio.css', ['studio.css', 'text/css']],
-  ['/studio.js', ['studio.js', 'text/javascript']]
+  ['/studio.js', ['studio.js', 'text/javascript']],
+  ['/x-status.mjs', ['../x-status.mjs', 'text/javascript']]
 ]);
 const videoLimit = 512 * 1024 * 1024;
 const nonce = () => randomBytes(32).toString('hex');
@@ -73,16 +75,19 @@ async function prepare(input) {
   if (kind === 'article' || kind === 'captions')
     return prepareSource(null, { ...opts, article: kind === 'article', text });
   if (!/^https?:\/\//i.test(text) || text.length > 8192) throw new Error('Enter a public web address.');
-  if (kind === 'articleUrl') return prepareSource(text, { ...opts, article: true, publicDns: input.publicDns === true });
+  if (kind === 'articleUrl') return prepareSource(text, {
+    ...opts, article: true, publicDns: input.publicDns === true, xPosts: input.xPosts === true
+  });
   if (kind === 'videoUrl') {
     const url = new URL(text);
+    const post = parseXStatusUrl(text);
     const direct = isDirectMediaUrl(url.href);
-    if (url.username || url.password || url.port ||
-        !direct && !/(^|\.)(?:youtube\.com|youtube-nocookie\.com|youtu\.be|bilibili\.com|b23\.tv|bili2233\.cn|vimeo\.com)$/i.test(url.hostname))
-      throw new Error('Use a public YouTube, Bilibili, Vimeo or direct video link, or open a local video.');
+    if (url.username || url.password || url.port || (isXHost(url.hostname) && !post) ||
+        !direct && !post && !/(^|\.)(?:youtube\.com|youtube-nocookie\.com|youtu\.be|bilibili\.com|b23\.tv|bili2233\.cn|vimeo\.com)$/i.test(url.hostname))
+      throw new Error('Use a public YouTube, Bilibili, Vimeo, X video post or direct video link, or open a local video.');
     if (direct) opts.publicDns = input.publicDns === true;
     if (input.speechApi) opts.speechApi = speechSettings(input.speechApi);
-    return prepareSource(url.href, opts);
+    return prepareSource(post?.canonicalUrl || url.href, opts);
   }
   throw new Error('Choose a source type.');
 }

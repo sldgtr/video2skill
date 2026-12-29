@@ -22,6 +22,7 @@ const usage = [
   '  --demo             Compile the bundled offline tutorial',
   '  --skill-dir DIR    Write SKILL.md and recipe.json (default: ./video-skill)',
   '  --article          Fetch a public article URL, or read .md, .txt or .html',
+  '  --x-posts          Allow learn or --article to send public X author and post ID to FxTwitter',
   '  --public-dns       Resolve article and direct video hosts through Google DNS (opt in)',
   '  --transcribe ID    Local speech fallback if captions are absent (e.g. small)',
   '  --speech-provider ID   Transcribe missing captions with openai, groq or custom (sends audio)',
@@ -46,7 +47,7 @@ async function main(args) {
   if (args[0] === 'mcp') return (await import('../src/mcp.mjs')).serve();
   if (args[0] === 'setup') return (await import('../src/setup.mjs')).setupCli(args.slice(1));
   if (!args.length || args.includes('--help') || args.includes('-h')) return console.log(usage);
-  if (args[0] === '--version') return console.log('1.2.1');
+  if (args[0] === '--version') return console.log('1.3.0');
   if (args[0] === 'studio') {
     const open = args[1] === '--open';
     if (args.length > (open ? 2 : 1)) throw new Error('Usage: studio [--open]');
@@ -76,7 +77,7 @@ async function main(args) {
   let input;
   while (args.length) {
     const arg = args.shift();
-    if (['--demo','--frames','--no-frames','--article','--public-dns','--vision','--rehearse','--practice'].includes(arg)) opts[arg.slice(2)] = true;
+    if (['--demo','--frames','--no-frames','--article','--x-posts','--public-dns','--vision','--rehearse','--practice'].includes(arg)) opts[arg.slice(2)] = true;
     else if (['--format','--out','--skill-dir','--repair-out','--transcribe','--language','--focus','--budget',
       '--speech-provider','--speech-model','--speech-base-url','--provider','--model','--base-url','--goal','--frame-count','--segment-seconds','--max-frames','--max-requests','--mode'].includes(arg)) {
       if (!args[0]?.trim() || args[0].startsWith('-')) throw new Error('Missing value for ' + arg);
@@ -95,6 +96,7 @@ async function main(args) {
       opts['speech-base-url'],opts['frame-count'],opts.vision,opts.frames,opts['max-requests']].some(Boolean))
     throw new Error('learn uses local models only. Use the regular source command for explicit providers or fixed frame counts.');
   if (!learn && opts.mode) throw new Error('--mode is only supported with learn.');
+  if (opts['x-posts'] && !learn && !opts.article) throw new Error('Use --x-posts with learn or --article.');
   if ((opts.vision || opts.model || opts['base-url'] || (opts.goal && !learn)) && !opts.provider && !(opts.vision && format === 'brief'))
     throw new Error('Select a --provider to use model options.');
   if (opts['frame-count'] && !opts.vision) throw new Error('Use --frame-count with --vision.');
@@ -127,7 +129,7 @@ async function main(args) {
   if (!learn && opts['public-dns'] && !opts.article && !isDirectMediaUrl(input))
     throw new Error('Use --public-dns with --article or a direct video link.');
   const options = { ...opts, speechApi, segmentSeconds, maxFrames, maxRequests, publicDns: opts['public-dns'], frames, frameCount, outDir: out, baseUrl: opts['base-url'],
-    budget: opts.budget ? Number(opts.budget) : undefined };
+    xPosts: opts['x-posts'] === true, budget: opts.budget ? Number(opts.budget) : undefined };
   const review = opts.practice || segmentSeconds !== undefined || opts.provider || format === 'brief' || opts.focus || opts.budget || opts.article ||
     (input && !/^https?:/i.test(input) && /\.(?:md|markdown|txt|html?)$/i.test(input));
   const { prepareSource } = await import('../src/run.mjs');
@@ -138,7 +140,7 @@ async function main(args) {
     const result = await learnTutorial(input, {
       kind: opts.article ? 'article' : 'auto', mode: format === 'brief' ? 'host' : opts.mode,
       maxFrames, segmentSeconds, goal:opts.goal, language:opts.language, transcribe:opts.transcribe,
-      focus:opts.focus, budget:options.budget, publicDns:options.publicDns, vision:!opts['no-frames']
+      focus:opts.focus, budget:options.budget, publicDns:options.publicDns, xPosts:options.xPosts, vision:!opts['no-frames']
     });
     recipe = result.recipe;
     console.error('Learn mode: ' + result.mode + ' · ' + result.modelRequests + ' local model request(s).');

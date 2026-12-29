@@ -22,4 +22,8 @@ The host assistant may send selected evidence, model observations and diagnostic
 
 Dynamic sampling and segmentation can miss actions. Check the displayed request count before sending images or text to any model. A failed multi-request analysis can still incur charges for earlier requests.
 
+[Public X and Twitter status lookup](docs/learn.md#public-xtwitter-status-links) sends the author and post ID to FxTwitter after opt-in. Use `--x-posts` in the CLI, `VIDEO2SKILL_X_POSTS=1` on the MCP server or the Web article checkbox in Studio. Tracking parameters are removed. The third-party response is untrusted. Never submit private links or login-only posts. Paste the text or use a local file if you do not want this lookup.
+
+The fetcher checks public IPs and pins the connection to a validated address. It refuses provider redirects. On a synthetic-IP network, `VIDEO2SKILL_PUBLIC_DNS_HOSTS=api.fxtwitter.com` opts just that hostname into Google DNS. Known video links and video mode use yt-dlp with its own network policy. Check gallery images, embedded media and silent screen readings against the original before drawing conclusions.
+
 [Source practice](docs/practice.md) implements a small allowlist of operations with private temporary files. It never spawns a shell or evaluates JavaScript. Unsupported operations remain unverified. A checked revision is a distinct copy with a separate source ID. It cannot prove the original workflow, software installation or a model-generated suggestion will succeed.

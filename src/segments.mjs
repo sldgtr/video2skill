@@ -5,6 +5,7 @@ const MAX_ITEMS = 60;
 // Keep each frame in its own request. Small vision models can attribute a
 // label to the next screenshot when multiple pages share an image prompt.
 export const FRAME_BATCH = 1;
+export const frameReviewWarning = 'Frame review required. Without captions or speech evidence, check the original frames at the cited timestamps. Screen differences cannot establish quality, edit order, causes, actions, intent or success.';
 
 export function checkInterval(seconds) {
   if (!Number.isInteger(seconds) || seconds < 15 || seconds > 3600)
@@ -96,6 +97,18 @@ export function coverageWarnings(recipe, workflow) {
   const actions = new Set(recipe.brief.evidence.filter(b => ['step','command'].includes(b.kind)).map(b => b.id));
   const reported = new Set();
   const warnings = [];
+  for (const frame of recipe.visualEvidence || []) {
+    const values = new Map();
+    for (const line of (frame.observation || '').split('\n')) {
+      const field = /^([^:：]{1,45})[:：]\s*([-+]?\d+(?:[.,]\d+)?%?)$/.exec(line);
+      if (!field) continue;
+      const labels = values.get(field[2]) || new Set();
+      labels.add(field[1].trim().toLowerCase());
+      values.set(field[2], labels);
+    }
+    if ([...values.values()].some(labels=>labels.size >= 3))
+      warnings.push('Repeated numeric reading in ' + frame.id + '. Multiple fields share a value. Check the original before using it.');
+  }
   for (const change of screenChanges(recipe.visualEvidence)) {
     if (/\d/.test(change.from + change.to))
       warnings.push('Compare numeric readings in ' + change.refs.join(' and ') + '. A setting may have changed or been misread.');

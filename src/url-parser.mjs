@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isXHost, parseXStatusUrl } from './x-status.mjs';
 
 export const LOCAL_VIDEO_EXTENSIONS = ['.mp4', '.mkv', '.mov', '.webm'];
 
@@ -243,6 +244,11 @@ export function parseVideoSource(input, options = {}) {
   }
 
   const host = normalizeHost(url.hostname);
+  if (isXHost(url.hostname)) {
+    const post = parseXStatusUrl(raw);
+    if (!post) throw new VideoSourceError('Expected a public X status URL without credentials.', 'INVALID_X_URL');
+    return { platform: 'x', sourceUrl: post.canonicalUrl };
+  }
   if (BILIBILI_SHORT_HOSTS.has(host)) {
     return parseBilibili(url, raw, { shortLink: true });
   }

@@ -8,7 +8,7 @@
 
 **[Try the browser demo](https://sldgtr.github.io/video2skill/)** · Paste captions or an article, inspect the evidence and download SKILL.md. Text stays in your browser. No sign-in or installation.
 
-**[Download v1.2.1](https://github.com/sldgtr/video2skill/releases/download/v1.2.1/video2skill-1.2.1.zip)** · Extract the ZIP and run `node bin/video2skill.mjs studio --open` with Node.js 20+.
+**[Download v1.3.0](https://github.com/sldgtr/video2skill/releases/download/v1.3.0/video2skill-1.3.0.zip)** · Extract the ZIP and run `node bin/video2skill.mjs studio --open` with Node.js 20+.
 
 ![Local studio reading the selection mode and character limit from a silent recording](./assets/studio-result.png)
 
@@ -40,7 +40,7 @@ The demo runs offline. Use a fresh output directory each time to avoid overwriti
 
 ## Learn a tutorial from this checkout
 
-Try these commands in the extracted v1.2.1 ZIP or in a checkout. The first two create and verify a skill from a local article. The third checks the copy-and-compare example in a temporary directory.
+Try these commands in the extracted v1.3.0 ZIP or in a checkout. The first two create and verify a skill from a local article. The third checks the copy-and-compare example in a temporary directory.
 
 ~~~sh
 node bin/video2skill.mjs learn examples/workflow-article.md --mode host --out first-lesson
@@ -49,6 +49,14 @@ node bin/video2skill.mjs learn examples/practice/pass.md --mode host --practice 
 ~~~
 
 Try a [local video or public link](docs/learn.md) with `learn`. It follows [changes on screen](docs/frames.md) and [groups evidence by chapter](docs/segments.md). A short clip may have no captions. To read the screen, install FFmpeg and the [local vision model](docs/managed.md). The [practice check](docs/practice.md) uses fixed file operations in temporary storage. It never launches a tutorial script.
+
+### Public X and Twitter links
+
+For a known video, use the `/video/1` URL or set `kind: "video"` in MCP. These go directly to yt-dlp.
+
+For a plain status URL, [allow FxTwitter lookup](docs/learn.md#public-xtwitter-status-links) with `--x-posts` in CLI or `VIDEO2SKILL_X_POSTS=1` on your MCP server. Studio asks for consent in **Web article** mode. FxTwitter receives the public author and post ID without tracking parameters. Paste the text instead for private material.
+
+The reader keeps the article, gallery links and embedded media references in order. Check the images yourself. For silent videos, compare the cited frames before drawing conclusions about intent or success.
 
 [Watch a 13-second recording](assets/source-practice.gif) of the [missing-directory example](examples/practice/repair.md). The original fails at the copy. The revised tutorial creates the directory first, passes the same comparison and downloads separately.
 
@@ -115,7 +123,7 @@ Setup records absolute paths to Node and this checkout. Keep both in place. For 
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `learn_tutorial` | `source`, optional `goal`, `kind` and `outDir` | Cited draft material or a ticket for a longer job. Optional `practice` exercises supported source operations. |
+| `learn_tutorial` | `source`, optional `goal`, `kind` and `outDir` | Cited draft material or a ticket for a longer job. Optional `practice` exercises supported source operations. Automatic X post lookup needs the operator setting `VIDEO2SKILL_X_POSTS=1`. |
 | `learn_result` | `ticket`, optional `page` and `waitSeconds` | Retrieve a pending result or another chapter in the same session. |
 | `inspect_video_tutorial` | `source` | Read-only title, chapters, tools and risk estimate. Remote yt-dlp previews use metadata only. |
 | `video_to_skill` | `source`, optional `outDir` | Markdown, structured steps and high-risk lines. Optional output stays under the server working directory. |

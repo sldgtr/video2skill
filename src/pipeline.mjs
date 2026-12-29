@@ -14,6 +14,7 @@ import { extractKeyframes, selectKeyframeTimestamps } from './keyframe-extractor
 import { safePath } from './output.mjs';
 import { compileRecipe } from './compiler.mjs';
 import { extractTutorialElements } from './extractor.mjs';
+import { frameReviewWarning } from './segments.mjs';
 
 const SIDECAR_SUBTITLE_EXTENSIONS = ['.vtt', '.srt', '.json3', '.bcc'];
 
@@ -81,7 +82,9 @@ export async function ingest(input, options = {}) {
     if (frames || options.capture || speechRequested) throw new Error('Frames and transcription require video input.');
     let text, format, url;
     if (/^https?:\/\//i.test(input)) {
-      ({text, format, url} = await (options.fetchArticle || fetchArticle)(input, { publicDns: options.publicDns }));
+      const article = await (options.fetchArticle || fetchArticle)(input, { publicDns: options.publicDns, xPosts: options.xPosts });
+      ({text, format, url} = article);
+      warnings.push(...(article.warnings || []));
     } else {
       if (!/\.(?:md|markdown|txt|html?)$/i.test(input)) throw new Error('Choose an article URL, Markdown, text or HTML file.');
       const file = await stat(input);
@@ -89,7 +92,9 @@ export async function ingest(input, options = {}) {
       text = await readFile(input, 'utf8');
       format = /\.html?$/i.test(input) ? 'html' : /\.txt$/i.test(input) ? 'text' : 'markdown';
     }
-    return compileArticle(text, { format, sourceUrl: url, key: createHash('sha256').update(text).digest('hex').slice(0,8) });
+    const recipe = compileArticle(text, { format, sourceUrl: url, key: createHash('sha256').update(text).digest('hex').slice(0,8) });
+    recipe.warnings.push(...warnings);
+    return recipe;
   }
   const direct = !demo && isDirectMediaUrl(input);
   let speech = false;
@@ -193,6 +198,7 @@ export async function ingest(input, options = {}) {
         }
       }
     }
+    if (!subtitles.length && keyframes.length) warnings.push(frameReviewWarning);
     return { ...compileRecipe({ source, info, subtitles, extraction, keyframes, preserveCues: options.preserveCues }), warnings,
       ...(speech && { transcription: { engine: options.speechApi ? 'speech-api/' + options.speechApi.provider : 'faster-whisper', language: options.language || 'auto', cues: subtitles.length } }) };
   } catch (error) {

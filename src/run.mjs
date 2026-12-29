@@ -4,6 +4,7 @@ import { compileArticle } from './brief.mjs';
 import { compileTranscript } from './compiler.mjs';
 import { ingest } from './pipeline.mjs';
 import { prepareReview, reason } from './workflow.mjs';
+import { parseXStatusUrl } from './x-status.mjs';
 
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 
@@ -32,7 +33,11 @@ export async function prepareSource(input, options = {}) {
   const hash = createHash('sha256').update(JSON.stringify(raw.steps));
   for (const image of images) hash.update(image.data);
   raw.id = 'video-' + raw.platform + '-' + hash.digest('hex').slice(0,16);
-  const recipe = prepareReview(raw, {focus, budget, segmentSeconds}, images);
+  // A gallery's prose and image references often contain no action verbs.
+  // Keep them together in the default review, still respecting the budget.
+  const post = raw.platform === 'article' && parseXStatusUrl(raw.sourceUrl);
+  const selection = post && (focus === undefined || focus === 'balanced') ? 'full' : focus;
+  const recipe = prepareReview(raw, {focus:selection, budget, segmentSeconds}, images);
   return { recipe, images };
 }
 

@@ -1,3 +1,5 @@
+import { isXHost, parseXStatusUrl } from './x-status.mjs';
+
 const $ = id => document.getElementById(id);
 const all = selector => document.querySelectorAll(selector);
 const token = location.hash.slice(1);
@@ -91,8 +93,16 @@ function diagnostic(text) {
     [/^Article DNS|^Article address/, '此地址无法通过公网校验。若使用代理，可在核对隐私提示后启用公共 DNS。'],
     [/^A complete preview interval/, '预览缺少一个完整的采样间隔，请回看原视频中的短暂操作。'],
     [/^No captions read/, '没有字幕，仅有画面或视频简介。请核对画面后再生成工作流。'],
+    [/^Frame review required/, '缺少字幕或语音依据，请按时间戳复核原帧。画面差异无法证明优劣、修改顺序、因果、操作、意图或成功。'],
+    [/^X post images/, '只提取了图片引用，未查看图片内容。请对照原帖核实。'],
+    [/^X article embeds were not inspected \((\d+) blocks\)/, '长文内有 $1 个嵌入内容块，尚未查看图片或播放视频，请回看原文。'],
+    [/^X post video was not inspected/, '文章模式未读取视频内容。要查看视频，请切换到“视频链接”。'],
+    [/^X post contains only video/, '这条帖子只有视频，请切换到“视频链接”。'],
+    [/^X post lookup is disabled/, '请先确认允许 FxTwitter 读取公开帖，或直接粘贴正文。'],
+    [/^X post lookup failed|^X post unavailable/, '未能读取完整帖子。请检查链接与网络，或直接粘贴原文。'],
     [/^No source steps or grounded visual workflow/, '还没有可验证的操作步骤。请添加字幕，或用视觉模型解读已截取的画面。'],
     [/^Compare numeric readings in (F\d+) and (F\d+)/, '请核对 $1 和 $2 的数字。可能修改过设置，也可能是读图错误。'],
+    [/^Repeated numeric reading in (F\d+)/, '$1 中多个不同字段读出了相同数字，使用前请对照原画面。'],
     [/^Unconfirmed input value in (F[\d, F]+)\./, '$1 中未核对到该输入值，请查看原画面。'],
     [/^Unconfirmed button in (F[\d, F]+)\./, '$1 中未核对到该按钮，请查看原画面。'],
     [/^Invalid screen reading/, '画面解读格式错误，请核对原图或更换模型。'],
@@ -341,9 +351,14 @@ function updateSource() {
     ? (file.size / MiB).toFixed(1) + ' MiB · ' + t('Click to replace', '点击更换')
     : 'MP4 · MKV · MOV · WebM · ≤ 512 MiB';
   $('dns-row').hidden = k !== 'url' || (urlMode() !== 'articleUrl' && !directVideo($('url').value));
-  $('url-hint').textContent = videoSource()
-    ? t('YouTube, Bilibili, Vimeo or a direct video link (up to 512 MiB). Loading a link contacts the site.',
-      '支持 YouTube、哔哩哔哩、Vimeo 和视频直链（直链上限 512 MiB），整理时会访问该网站。')
+  const post = k === 'url' && parseXStatusUrl($('url').value.trim());
+  $('x-posts-row').hidden = !post || videoSource();
+  $('url-hint').textContent = post && !videoSource()
+    ? t('For an X video choose Video link. Article mode reads text and image links only.',
+      '要读取 X 视频，请选“视频链接”。文章模式只读取正文和图片链接。')
+    : videoSource()
+    ? t('YouTube, Bilibili, Vimeo, public X videos or a direct video link (up to 512 MiB). Loading a link contacts the site.',
+      '支持 YouTube、哔哩哔哩、Vimeo、X 公开视频和视频直链（直链上限 512 MiB），整理时会访问该网站。')
     : t('Use a public HTTP or HTTPS article. Loading a link contacts the site.', '请使用公开文章的 HTTP 或 HTTPS 链接，整理时会访问该网站。');
   $('video-hint').textContent = $('frames').value === '0'
     ? t('Speech needs a local Whisper model.', '转写需要本机 Whisper 模型。')
@@ -384,14 +399,16 @@ function videoHost(host) {
 }
 $('url').oninput = () => {
   $('public-dns').checked = false;
+  $('x-posts').checked = false;
   try {
-    const host = new URL($('url').value).hostname;
-    document.querySelector('input[value="' + (videoHost(host) || directVideo($('url').value) ? 'videoUrl' : 'articleUrl') + '"]').checked = true;
+    const value = $('url').value.trim();
+    const video = videoHost(new URL(value).hostname) || directVideo(value) || parseXStatusUrl(value)?.hasVideoPath;
+    document.querySelector('input[value="' + (video ? 'videoUrl' : 'articleUrl') + '"]').checked = true;
   } catch { /* Let the user finish typing. */ }
   invalidate();
 };
 $('article').oninput = $('captions').oninput = $('budget').oninput = invalidate;
-$('public-dns').onchange = invalidate;
+$('public-dns').onchange = $('x-posts').onchange = invalidate;
 all('input[name="url-type"], #source-fields select').forEach(item => { item.onchange = invalidate; });
 $('segment-seconds').oninput = $('max-frames').oninput = invalidate;
 $('segments').onchange = () => { state.forcedSegments = false; invalidate(); };
@@ -405,6 +422,7 @@ $('clear').onclick = () => {
   if (state.kind === 'video') state.video = null;
   else $(state.kind).value = '';
   $('public-dns').checked = false;
+  $('x-posts').checked = false;
   delete state.names[state.kind];
   invalidate();
   if (state.kind !== 'video') $(state.kind).focus();
@@ -476,8 +494,12 @@ function checkUrl(text, kind) {
       !host.includes('.') || /(^|\.)(local|localhost|internal|lan|home|test|onion)$|^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01]))\./i.test(host)) {
     throw new Error(t('Use a public HTTP(S) URL without credentials or a custom port.', '仅支持不含凭据或自定义端口的公开 HTTP(S) 链接。'));
   }
-  if (kind === 'videoUrl' && !videoHost(host) && !directVideo(text)) {
-    throw new Error(t('Use a YouTube, Bilibili, Vimeo or direct MP4, MKV, MOV or WebM link.', '请使用 YouTube、哔哩哔哩、Vimeo 或 MP4、MKV、MOV、WebM 视频直链。'));
+  if (isXHost(host)) {
+    if (!parseXStatusUrl(text)) throw new Error(t('Use a public X status URL without credentials.', '请使用不带凭据的 X 公开帖子链接。'));
+    if (kind === 'articleUrl' && !$('x-posts').checked)
+      throw new Error(t('Allow FxTwitter lookup, paste the text, or select Video link.', '请允许 FxTwitter 获取正文、直接粘贴原文，或切换到“视频链接”。'));
+  } else if (kind === 'videoUrl' && !videoHost(host) && !directVideo(text)) {
+    throw new Error(t('Use a YouTube, Bilibili, Vimeo, X video or direct MP4, MKV, MOV or WebM link.', '请使用 YouTube、哔哩哔哩、Vimeo、X 公开视频或 MP4、MKV、MOV、WebM 视频直链。'));
   }
 }
 function acceptResult(data) {
@@ -539,6 +561,7 @@ async function prepareSource() {
       throw new Error(t('Keep pasted text within 2 MiB.', '粘贴内容不能超过 2 MiB。'));
     }
     if (state.kind === 'url') checkUrl(text, kind);
+    if (kind === 'articleUrl' && parseXStatusUrl(text)) args.xPosts = $('x-posts').checked;
     if ((kind === 'articleUrl' || (kind === 'videoUrl' && directVideo(text))) && $('public-dns').checked) args.publicDns = true;
     if (kind === 'videoUrl' && speechApi) args.speechApi = speechApi;
     acceptResult(await api('prepare', { kind, text, ...args }));
@@ -1020,6 +1043,10 @@ function renderReview() {
     renderRaw(out, viewText());
     return;
   }
+  for (const message of warnings) {
+    if (/^(?:X post (?:images|video)|X article embeds|Frame review required)/.test(message))
+      out.append(el('p', 'warning', diagnostic(message)));
+  }
   if (state.view === 'timeline') {
     timeline(out, recipe);
     return;
@@ -1033,7 +1060,7 @@ function renderReview() {
     t('Original steps may include unmasked secrets.', '完整步骤可能包含未遮盖的敏感信息。')));
   if (images.length) out.append(frames());
   const rows = state.view === 'evidence' ? evidence : recipe.steps;
-  if (!rows.length) out.append(el('p', 'warning', diagnostic(recipe.warnings?.[0]) ||
+  if (!rows.length && !images.length) out.append(el('p', 'warning', diagnostic(recipe.warnings?.[0]) ||
     t('No text selected. Check the source and character limit.', '没有选中正文，请检查素材与字符上限。')));
   appendPassages(out, rows);
 }

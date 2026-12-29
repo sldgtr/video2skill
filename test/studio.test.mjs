@@ -42,6 +42,29 @@ test('Studio protects the session, doesn’t accept raw file paths or auto-send 
   assert.equal((await post('reason',{id:data.id,provider:'managed'})).status,400);
 });
 
+test('Studio serves the shared X parser and requires article consent even on an opted-in host', async t=>{
+  const {origin,post}=await session(t);
+  const old=process.env.VIDEO2SKILL_X_POSTS;
+  t.after(()=>{if(old===undefined) delete process.env.VIDEO2SKILL_X_POSTS; else process.env.VIDEO2SKILL_X_POSTS=old;});
+  process.env.VIDEO2SKILL_X_POSTS='1';
+  const home=await (await fetch(origin)).text();
+  assert.match(home,/id="x-posts" type="checkbox">/);
+  const parser=await fetch(origin+'/x-status.mjs');
+  assert.match(parser.headers.get('content-type'),/javascript/);
+  assert.match(await parser.text(),/export function parseXStatusUrl/);
+  const text='https://x.com/example/status/123';
+  for (const xPosts of [undefined,false,'true']) {
+    const result=await post('prepare',{kind:'articleUrl',text,xPosts});
+    assert.equal(result.status,400);
+    assert.match(result.data.error,/lookup is disabled/);
+  }
+  for (const suffix of ['/video/bad','?token=private','/video/1.mp4']) {
+    const result=await post('prepare',{kind:'videoUrl',text:text+suffix});
+    assert.equal(result.status,400);
+    assert.doesNotMatch(result.data.error,/private/);
+  }
+});
+
 test('Studio requires independent audio approval and consumes upload tickets at most once',async t=>{
   const {post}=await session(t);
   const config={provider:'custom',apiKey:'test-secret',model:'test',baseUrl:'http://127.0.0.1:9876/v1'};

@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { learnTutorial, sourceKind } from './learn.mjs';
+import { learnTutorial } from './learn.mjs';
+import { parseXStatusUrl } from './x-status.mjs';
 import { redact } from './brief.mjs';
 import { screenChanges } from './segments.mjs';
 
 export const intervals = {type:'integer',minimum:15,maximum:3600};
 export const frameLimit = {type:'integer',minimum:1,maximum:36};
 export const learnInput = {
-  source:{type:'string',description:'Public tutorial URL, workspace-relative file, or pasted article, VTT, SRT, JSON3 or BCC captions with kind=text.'},
+  source:{type:'string',description:'Public tutorial URL, workspace-relative file, or pasted article, VTT, SRT, JSON3 or BCC captions with kind=text. Bare public X posts use FxTwitter only if the operator enabled VIDEO2SKILL_X_POSTS. Use kind=video for a known video.'},
   kind:{type:'string',enum:['auto','article','captions','video','text'],description:'Omit for a URL or filename. For pasted notes or captions choose text.'},
   goal:{type:'string',description:'Desired outcome or language. Do not include secrets.'},
   outDir:{type:'string',description:'Only when requested, a new folder inside the server workspace.'},
@@ -42,7 +43,9 @@ function summary(result, args) {
     const page = pages.find(s=>s.refs.includes(change.refs[1]));
     if (page) (page.possibleChanges ??= []).push(change);
   }
+  const post = parseXStatusUrl(r.sourceUrl);
   return { pages, info: {
+    ...(post && {sourceUrl:post.canonicalUrl}),
     mode, modelRequests, sourceId:r.id, risk:r.risk, saved:Boolean(args.outDir),
     warnings:(r.warnings || []).map(w=>/^Caption download failed:|^Keyframes skipped:/.test(w)
       ? 'Some media could not be retrieved. Review the source locally.' : redact(w)), verification, practice,
@@ -76,19 +79,18 @@ export function createLearningTools(run = learnTutorial) {
     if ([...jobs.values()].some(x=>!x.done)) throw new Error('A tutorial is already being processed. Use learn_result.');
     if (args.repairDir !== undefined && (!args.practice || !args.repairDir.trim() || args.outDir !== undefined))
       throw new Error('Use repairDir with practice=true and without outDir.');
-    const type = sourceKind(args.source,args.kind);
     if (args.budget > 10000) throw new Error('Use a learning budget up to 10000 characters per chapter.');
-    const video = type === 'video';
     const allowLocal = process.env.VIDEO2SKILL_LEARN_LOCAL === '1';
     if (args.mode === 'local' && !allowLocal) throw new Error('Enable VIDEO2SKILL_LEARN_LOCAL on the MCP server first.');
-    const mode = args.mode === 'host' || !allowLocal || (args.mode !== 'local' && !video) ? 'host' : (args.mode || 'auto');
+    // Only the learner can determine whether an ambiguous URL needs vision.
+    const mode = allowLocal ? (args.mode || 'auto') : 'host';
     if (jobs.size >= 3) jobs.delete(jobs.keys().next().value);
     const ticket = randomUUID();
     const job = {};
     jobs.set(ticket,job);
     job.pending = Promise.resolve().then(async()=>{
       const result = await run(args.source, {
-        kind:type, mode, goal:args.goal, outDir:args.outDir, segmentSeconds:args.segmentSeconds,
+        kind:args.kind, mode, hostForText:true, goal:args.goal, outDir:args.outDir, segmentSeconds:args.segmentSeconds,
         maxFrames:args.maxFrames, focus:args.focus, budget:args.budget,
         transcribe:process.env.VIDEO2SKILL_WHISPER || false,
         vision:process.env.VIDEO2SKILL_ALLOW_VISION === '1',
@@ -121,6 +123,10 @@ export function createLearningTools(run = learnTutorial) {
       const message = error.message || '';
       const safe = /^(?:No usable source evidence|Managed model unavailable|Expected a public|Article DNS|Unable to read public video|Media download timed out|Cannot safely export|Provide non-empty text|Missing source|Use a plain|Choose a new|Choose auto|Choose an automatic|Invalid caption JSON|Invalid source type|Output must be inside|Unsafe output path|Use a supported|Supply a public|No speech detected|A passage and its required context|More than 256 segments|Invalid video source|No grounded actions|No article text|Model request timed out)/.test(message);
       const hint = [
+        [/^X post lookup is disabled/, 'X post lookup requires VIDEO2SKILL_X_POSTS=1 on the server (sends public author and post ID to FxTwitter). Paste the text or use kind=video for a known video.'],
+        [/^X post lookup failed/, 'X post lookup failed. Check FxTwitter access and DNS. On a proxy network, the server operator can opt in to public DNS for api.fxtwitter.com.'],
+        [/^X post lookup timed out/, 'X post lookup timed out. Retry later or paste the text.'],
+        [/^X post/, 'X post unavailable or incomplete. Paste the article, use kind=video for a known video, or supply a local file.'],
         [/^Local speech recognition failed: Whisper \w+ is not cached/, 'The speech model is missing from this client cache. Check the server speech cache or supply subtitles.'],
         [/^Local speech recognition failed|^Incomplete local model|^Check VIDEO2SKILL_PYTHON|^Install a speech model|^Invalid response from the local speech worker/, 'Local speech could not be decoded. Check the installed Whisper model, worker and audio track.'],
         [/^Bundled Vulkan|^Local llama-server|^Timed out waiting for the local llama-server/, 'The local vision runtime could not start. Check the trusted llama-server installation and acceleration settings.'],

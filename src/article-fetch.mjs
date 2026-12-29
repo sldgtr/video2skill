@@ -5,11 +5,15 @@ import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { BlockList, isIP } from 'node:net';
+import { formatXStatus, isXHost, parseXStatusUrl } from './x-status.mjs';
 
 // Classification only. Each network hop must still pass public-address checks.
 export function isDirectMediaUrl(value) {
   if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) return false;
-  try { return /\.(?:mp4|mkv|webm|mov)$/i.test(new URL(value).pathname); }
+  try {
+    const url = new URL(value);
+    return !isXHost(url.hostname) && /\.(?:mp4|mkv|webm|mov)$/i.test(url.pathname);
+  }
   catch { return false; }
 }
 
@@ -109,7 +113,13 @@ async function resolvePublic(url, signal, publicDns) {
   return { address: (answers.find(a => a.family === 4) || answers[0]).address, servername: host };
 }
 
-async function request(url, signal, publicDns, media) {
+const X_API = 'api.fxtwitter.com';
+
+async function request(url, signal, publicDns, media, json = false) {
+  // A pasted API URL or an ordinary redirect cannot bypass provider consent.
+  if (!json && url.hostname.replace(/\.$/, '') === X_API) {
+    throw new Error('X post lookup requires the original public X status URL.');
+  }
   const { address, servername } = await resolvePublic(url, signal, publicDns);
   signal.throwIfAborted();
   const transport = url.protocol === 'https:' ? https : http;
@@ -120,7 +130,8 @@ async function request(url, signal, publicDns, media) {
       hostname: address, servername, rejectUnauthorized: true,
       path: url.pathname + url.search, agent: false, signal,
       headers: {
-        Host: url.host, Accept: media ? 'video/*, application/octet-stream' : 'text/html, application/xhtml+xml, text/markdown, text/plain',
+        Host: url.host, Accept: json ? 'application/json' :
+          media ? 'video/*, application/octet-stream' : 'text/html, application/xhtml+xml, text/markdown, text/plain',
         ...(media?.inspect && { Range: 'bytes=0-4095' }),
         'Accept-Encoding': 'identity', 'User-Agent': 'video2skill'
       }
@@ -133,12 +144,15 @@ async function request(url, signal, publicDns, media) {
   });
 }
 
-async function readBody(response, url) {
+async function readBody(response, url, json = false) {
   const headers = response.headers;
   const contentType = headers['content-type'] || '';
   const mime = contentType.split(';', 1)[0].trim().toLowerCase();
   let format;
-  if (mime === 'text/html' || mime === 'application/xhtml+xml') format = 'html';
+  if (json) {
+    if (mime !== 'application/json') throw new Error('Expected JSON.');
+    format = 'json';
+  } else if (mime === 'text/html' || mime === 'application/xhtml+xml') format = 'html';
   else if (mime === 'text/markdown' || mime === 'text/x-markdown') format = 'markdown';
   else if (mime === 'text/plain') format = /\.(?:md|markdown)$/i.test(url.pathname) ? 'markdown' : 'text';
   else throw new Error('Expected an HTML, Markdown or plain text article.');
@@ -156,6 +170,10 @@ async function readBody(response, url) {
     bytes += chunk.length;
   }
   const charset = /;\s*charset\s*=\s*["']?([^;"'\s]+)/i.exec(contentType)?.[1] || 'utf-8';
+  if (json && (!/^utf-?8$/i.test(charset) ||
+      (headers['content-length'] != null && Number(headers['content-length']) !== bytes))) {
+    throw new Error('Invalid JSON response.');
+  }
   let text;
   try { text = new TextDecoder(charset, { fatal: true }).decode(body.subarray(0, bytes)); }
   catch { throw new Error('Invalid article encoding. Supply a UTF-8 text file.'); }
@@ -184,7 +202,7 @@ async function download(value, signal, publicDns, media) {
   }
 }
 
-export async function fetchArticle(url, { timeoutMs = TIMEOUT_MS, publicDns = false } = {}) {
+async function withDeadline(timeoutMs, operation) {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > TIMEOUT_MS) {
     throw new RangeError('Article timeout must be between 1 and 15000 ms.');
   }
@@ -199,8 +217,53 @@ export async function fetchArticle(url, { timeoutMs = TIMEOUT_MS, publicDns = fa
       controller.abort(error);
     }, timeoutMs);
   });
-  try { return await Promise.race([download(url, controller.signal, publicDns === true), deadline]); }
+  try { return await Promise.race([operation(controller.signal), deadline]); }
   finally { clearTimeout(timer); }
+}
+
+export async function fetchXStatus(value, { timeoutMs = TIMEOUT_MS, publicDns = false, xPosts } = {}) {
+  const status = parseXStatusUrl(value);
+  if (!status) throw new Error('X post URL must be a public status link without credentials.');
+  const enabled = xPosts === undefined ? process.env.VIDEO2SKILL_X_POSTS === '1' : xPosts === true;
+  if (!enabled) {
+    throw new Error('X post lookup is disabled. To share a public author and post ID with FxTwitter use --x-posts (CLI) or VIDEO2SKILL_X_POSTS=1 (MCP), or paste the text.');
+  }
+  const url = new URL('https://' + X_API + '/' + status.user + '/status/' + status.id);
+  let result, requestSignal;
+  try {
+    result = await withDeadline(timeoutMs, async signal => {
+      requestSignal = signal;
+      const response = await request(url, signal, publicDns === true, null, true);
+      try {
+        if (response.statusCode !== 200) return null;
+        const { text } = await readBody(response, url, true);
+        return formatXStatus(JSON.parse(text), status);
+      } finally {
+        response.destroy();
+      }
+    });
+  } catch {
+    // Do not surface resolver, TLS, parser or body errors to MCP clients.
+    if (!requestSignal) throw new Error('X post timeout must be between 1 and 15000 ms.');
+    if (requestSignal.aborted) throw new Error('X post lookup timed out. Retry or paste the text.');
+    throw new Error('X post lookup failed or returned invalid data. Check DNS and connectivity or paste the text.');
+  }
+  if (!result) throw new Error('X post unavailable or empty. Check the public link or paste the text.');
+  return result;
+}
+
+export async function fetchArticle(url, options = {}) {
+  let hostname;
+  if (typeof url === 'string' && url.length <= 8192) {
+    try { hostname = new URL(url).hostname; } catch { /* Validated by articleUrl below. */ }
+  }
+  if (isXHost(hostname)) {
+    const result = await fetchXStatus(url, options);
+    if (!result.text) throw new Error('X post contains only video. Use the video link instead of article mode.');
+    return result;
+  }
+  const { timeoutMs = TIMEOUT_MS, publicDns = false } = options;
+  return withDeadline(timeoutMs, signal => download(url, signal, publicDns === true));
 }
 
 const MAX_MEDIA_BYTES = 512 * 1024 * 1024;
