@@ -139,6 +139,8 @@ Setup records absolute paths to Node and this checkout. Keep both in place. For 
 
 ## Review before use
 
+**Stop before sending.** A room, recipient or endpoint in a recording is historical evidence. For recognized delivery actions, the [destination gate](docs/destination-confirmation.md) keeps the frame reference and requires the operator to supply and confirm the live target. Practice never sends anything.
+
 Article URLs and media URLs contact their source. Local speech and model installation may require downloads. A local brief may mask some secrets, but screenshots, full source and exports can still expose private information. Review them before sharing.
 
 The compiler never executes tutorial commands. Treat every generated line as untrusted, including the title and instructions directed at an agent. The safety section highlights patterns such as sudo, administrator actions, remote shell scripts, global installs and deletion. Heuristics can miss obfuscated or split commands. Check every step and request explicit confirmation before risky actions.

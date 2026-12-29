@@ -2,6 +2,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ingest } from '../src/pipeline.mjs';
+import { destinationSlot } from '../src/destination.mjs';
 import { isDirectMediaUrl } from '../src/article-fetch.mjs';
 import { renderSkill } from '../src/compiler.mjs';
 import { safePath, writeBundle } from '../src/output.mjs';
@@ -166,6 +167,7 @@ async function main(args) {
   else {
     const text = format === 'agents-md' ? renderSkill(recipe, true) :
       JSON.stringify(format === 'brief' ? { ...recipe.brief, segments:recipe.segments,
+        ...(recipe.parameters.some(destinationSlot) && {parameters:recipe.parameters.filter(destinationSlot)}),
         ...(recipe.visualSummary && {visualSummary:recipe.visualSummary,visualEvidence:recipe.visualEvidence,warnings:recipe.warnings}),
         frameTimes:recipe.visualEvidence.filter(f=>!f.sourceRef).map(f=>f.timestampSec), requestCount:requestCount(recipe) } : recipe, null, 2) + '\n';
     if (!out) process.stdout.write(text);

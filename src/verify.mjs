@@ -10,6 +10,7 @@ import { prepareBrief, unsupportedNumbers } from './brief.mjs';
 import { ocrDisagrees, metricsText, validMetrics, visualSummary } from './visual-evidence.mjs';
 import { parseXStatusUrl, photoLink } from './x-status.mjs';
 import { validateHostReview } from './host-review.mjs';
+import { bindDestinations, destinationSlot } from './destination.mjs';
 import { detectElevation } from './extractor.mjs';
 import { writeBundle } from './output.mjs';
 import { classifyCommandKind, formatTime, renderSkill, riskLabels, withinScanLimit } from './recipe.mjs';
@@ -243,7 +244,11 @@ function checkWorkflow(recipe, warnings) {
         check(text(evidence.get(ref).observation), 'Frame reference is missing its observation.');
         citedFrame = true;
       }
-      if (row.linkedReading !== undefined || row.modelRefs !== undefined) {
+      if (row.confirmationGate && (row.linkedReading !== undefined || row.modelRefs !== undefined)) {
+        check(strings(row.modelRefs) && row.modelRefs.length && row.modelRefs.length <= 50 &&
+          new Set(row.modelRefs).size === row.modelRefs.length && row.modelRefs.every(ref=>row.refs.includes(ref)),
+          'Invalid delivery evidence references.');
+      } else if (row.linkedReading !== undefined || row.modelRefs !== undefined) {
         const originals = row.modelRefs;
         const label = row.text.split(/ · (?:请核对画面读数|Check the frame reading) /)[0];
         const group = bySegment.get(row.segmentId);
@@ -278,10 +283,16 @@ export function verifyRecipe(recipe) {
     const sourceRisk = checkSteps(recipe, warnings);
     const modelRisk = checkWorkflow(recipe, warnings);
     if (Object.hasOwn(recipe,'hostReview')) {
-      try { validateHostReview(recipe); }
+      try { validateHostReview(recipe,{stored:true}); }
       catch { throw new Invalid('Invalid host review or evidence references.'); }
       warnings.push('Assistant review is unverified. Check each interpretation against its cited evidence.');
     }
+    // Rebuild from the text and frame readings, never from the supplied gate
+    // or its status. Removing a gate, unblocking it or adding a default fails.
+    check(isDeepStrictEqual(bindDestinations(recipe),recipe),
+      'Missing or altered destination gate, required local slot or evidence.');
+    if (recipe.parameters.some(destinationSlot)) warnings.push(
+      'Stop before delivery. Require operator confirmation of the current destination. Historical selections do not grant permission.');
     check(!(sourceRisk || modelRisk) || recipe.risk === 'high', 'Overall risk was downgraded.');
     if (recipe.risk === 'high') warnings.push('Explicit confirmation is required for risky operations.');
     if (recipe.risk === 'unknown') warnings.push('Risk is unknown. Review the original source manually.');

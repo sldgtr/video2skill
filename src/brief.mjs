@@ -48,6 +48,7 @@ export function prepareBrief(recipe, { focus = 'balanced', budget = 6000, segmen
   const blocks = recipe.steps.map(step => ({
     id: 'S' + step.id, text: step.text, risks: step.risks, kind: step.role ||
       (step.command ? 'command' : step.origin === 'chapter' ? 'heading' : classifyBlock(step.text)),
+    ...(step.confirmationGate && {requiresConfirmation:true,confirmationGate:step.confirmationGate}),
     ...(step.reviewNote && { reviewNote: step.reviewNote }),
     ...(step.line && { line: step.line }),
     ...(step.timestampSec != null && { time: step.timestampSec })

@@ -27,7 +27,7 @@ function prose(text) {
     redact(s) === s && withinScanLimit(s) && !riskLabels(s).length;
 }
 
-export function validateHostReview(recipe) {
+export function validateHostReview(recipe,{stored = false} = {}) {
   if (!Object.hasOwn(recipe,'hostReview')) return;
   const fail = () => { throw new Error('Invalid host review. Use short, safe plain text and valid evidence references.'); };
   const items = recipe.hostReview;
@@ -37,7 +37,8 @@ export function validateHostReview(recipe) {
   const steps = new Set(recipe.brief.evidence.map(s=>s?.id));
   let visual = false;
   for (const item of items) {
-    if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).length !== 3 ||
+    const gated = stored && item?.confirmationGate && item?.requiresConfirmation === true;
+    if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).length !== (gated ? 5 : 3) ||
         !reviewItems.items.required.every(k=>Object.hasOwn(item,k)) ||
         !kinds.includes(item.kind) || !prose(item.text)) fail();
     const {refs} = item;

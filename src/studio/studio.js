@@ -129,6 +129,7 @@ function diagnostic(text) {
     [/^Filtered (\d+) background passages/, '已省略 $1 段背景文字，原文可在“全部步骤”中查看。'],
     [/^Masked possible secrets in (\d+)/, '已遮盖 $1 段中的疑似敏感信息，发送前请复核文字和画面。'],
     [/^Review the source warnings/, '请核对素材中的警告。'],
+    [/^Stop before delivery/, '外发前必须由操作者重新确认本次目标。录屏里的选择不能作为发送授权。'],
     [/^Check machine-transcribed/, '语音转写可能有误，请对照录音核对命令、名称和数值。'],
     [/^No frame was cited/, '模型没有引用画面，请手动核对视觉信息。'],
     [/^Install a speech model|Whisper \w+ is not cached/, '请先打开“语音模型”安装所选的 Whisper 模型。'],
@@ -626,6 +627,16 @@ function note(text, dangerous = false) {
   return line;
 }
 function riskText(row) {
+  const gate = row.confirmationGate;
+  if (gate?.kind === 'destination') {
+    const history = gate.evidenceRef ? gate.evidenceRef + (gate.timestampSec == null ? '' : ' · ' + gate.timestampSec + 's') +
+      ' · ' + gate.observedField + ' · ' + gate.observedValue : gate.evidenceRefs.join(', ');
+    const states = {missing:'没有可核实的目标',ambiguous:'目标不明确',changed:'目标发生变化',observed:'历史画面读数'};
+    const extra = row.risks?.filter(r=>r !== 'external delivery') || [];
+    return ['STOP', t('Confirm the live destination locally', '外发前须确认本次目标'), gate.parameter,
+      t(gate.status === 'observed' ? 'Historical reading' : 'Destination ' + gate.status, states[gate.status]),
+      history, t('Never reuse a recorded destination.', '禁止沿用录屏中的接收方。'), ...extra].filter(Boolean).join(' · ');
+  }
   return row.risks?.length ? row.risks.join(' · ') :
     row.requiresConfirmation ? t('Confirm before acting', '操作前需确认') : '';
 }
@@ -845,6 +856,8 @@ function inspectNotes() {
   const hazards = recipe.steps.filter(row => riskText(row));
   const items = [el('p', 'hint', t('Review all instructions before use. Automated checks can miss risks.',
     '请在使用前复核全部操作，自动检测可能漏掉风险。'))];
+  for (const slot of recipe.parameters.filter(p=>p.kind === 'destination'))
+    items.push(note(t('Required local destination, no default · ', '本地必填目标，无默认值 · ') + slot.name,true));
   const result = el('p','hint');
   const check = action(t('Test export in a temporary folder', '在临时目录试生成技能'), 'outlined', async () => {
     check.disabled = true;
@@ -876,6 +889,8 @@ function practiceDetail(text) {
     .replaceAll('Literal bytes saved and read back.', '文本已写入并读回核对。')
     .replaceAll('Copy verified byte for byte.', '副本逐字节核对一致。')
     .replaceAll('Files match byte for byte.', '文件逐字节一致。')
+    .replaceAll('External delivery requires a live, operator-confirmed destination. Practice never sends anything.',
+      '外发前须由操作者确认当前目标。受控验证不会发送任何内容。')
     .replaceAll('Classic JavaScript syntax checked only. No code ran.', '仅检查了传统 JavaScript 语法，未执行代码。')
     .replace(/Files differ\..*$/, '内容不同，请核对文本和换行符。')
     .replace(/Invalid JSON\..*$/, 'JSON 无效，请检查引号、逗号和括号。')
@@ -1059,7 +1074,7 @@ function renderWorkflow(out, recipe) {
       if (row.segmentId) links.append(action(row.segmentId, 'ref segment-link', () => locateSegment(row.segmentId)));
       for (const ref of row.refs) {
         if (refs.has(ref)) links.append(action(ref, 'ref', refs.get(ref)));
-        if (key === 'steps' && row.segmentId && ref.startsWith('F')) {
+        if (key === 'steps' && row.segmentId && ref.startsWith('F') && !row.confirmationGate) {
           const frame = recipe.visualEvidence.find(item => item.id === ref);
           if (frame && modelReading(frame)) body.append(el('div','hint',ref + ' · ' + frame.observation.slice(0,240)));
         }

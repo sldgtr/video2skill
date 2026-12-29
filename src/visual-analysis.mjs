@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { redact } from './brief.mjs';
 import { riskLabels } from './recipe.mjs';
 import { metricsText, visualSummary, wholeLines } from './visual-evidence.mjs';
+import { bindDestinations } from './destination.mjs';
 
 const side = 96;
 const pixels = side * side;
@@ -132,6 +133,6 @@ export async function analyzeVisuals(recipe, images, {
   if (visualEvidence.some(f=>f.ocr)) warnings.push('OCR readings are untrusted. Check numbers and labels against the original images.');
   const risky = visualEvidence.some(f=>f.preview && (riskLabels(f.preview).length || (f.ocr && riskLabels(f.ocr.text).length)));
   if (risky) warnings.push('Potentially risky text detected in an image. Do not execute it.');
-  return {...recipe,visualEvidence,visualSummary:visualSummary(visualEvidence,total),
-    warnings:[...new Set(warnings)],risk:risky?'high':recipe.risk};
+  return bindDestinations({...recipe,visualEvidence,visualSummary:visualSummary(visualEvidence,total),
+    warnings:[...new Set(warnings)],risk:risky?'high':recipe.risk});
 }

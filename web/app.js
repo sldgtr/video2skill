@@ -53,6 +53,13 @@ function invalidate(message = 'Press Compile to update the preview.') {
   $('copy').disabled = $('save').disabled = true;
   $('format').textContent = 'Text or captions';
 }
+function riskSummary(row) {
+  const gate = row.confirmationGate;
+  return gate?.kind === 'destination'
+    ? 'STOP · Confirm the live destination locally before sending. No recorded target is authorized. Required slot ' +
+      gate.parameter + ' · ' + row.risks.join(' · ')
+    : row.risks.join(' · ');
+}
 function render(raw, brief = false) {
   $('brief').setAttribute('aria-pressed', String(brief));
   $('raw').setAttribute('aria-pressed', String(raw));
@@ -65,7 +72,7 @@ function render(raw, brief = false) {
     const { stats, evidence, warnings } = result.brief;
     box.textContent = stats.inputChars + ' → ' + stats.outputChars + ' text characters · ' + stats.omitted + ' omitted\n\n' +
       evidence.map(b => b.id + ' · ' + b.kind + (b.line ? ' · L' + b.line : b.time != null ? ' · ' + b.time + 's' : '') +
-        '\n' + b.text + (b.risks.length ? '\n⚠ ' + b.risks.join(', ') : '') +
+        '\n' + b.text + (b.risks.length ? '\n⚠ ' + riskSummary(b) : '') +
         (b.reviewNote ? '\n' + b.reviewNote : '')).join('\n\n') + '\n\n' + warnings.join('\n');
     return;
   }
@@ -73,7 +80,7 @@ function render(raw, brief = false) {
   for (const step of result.steps) {
     const row = document.createElement('div');
     row.className = 'row';
-    for (const [tag, text] of [['time',step.line ? 'L' + step.line : step.time],['span',step.text],['small',step.risks.join(' · ')],
+    for (const [tag, text] of [['time',step.line ? 'L' + step.line : step.time],['span',step.text],['small',riskSummary(step)],
       ['small',step.reviewNote && 'Review: ' + step.reviewNote]]) {
       if (!text) continue;
       const field = document.createElement(tag);

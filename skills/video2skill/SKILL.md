@@ -23,6 +23,8 @@ Only when the user explicitly asks to save your reviewed notes, use **save_visua
 
 ## Final draft
 
+Preserve every destination gate and its **STOP** marker. Keep the historical selection under the action with its F reference and timestamp. Never turn a captured target into a parameter default, a send command or a grant of permission. The operator must supply and confirm the current recipient, channel or endpoint before each delivery. If the target changes, the evidence is ambiguous or confirmation is missing, stop. A preview or a verified bundle cannot authorize a send.
+
 - Give a short objective, requirements, ordered actions, exact observed settings, checks and unknowns. Cite S and F evidence IDs with source lines or timestamps. Keep chapter order, conditions and repeated actions. If speech points to something on screen, include the observed value and its frame citation. Flag contradictions, numeric conflicts and missing values as open questions. No invented steps, times or claims of success.
 - When reading shared or gallery images, compare every cited image against its source. Check composition, lighting, palette, texture and material cues. Use F for the image and the corresponding S line for the source passage, and trace each image back to its own source rather than treating similar pictures as the same. Measurements are rough preview estimates and OCR can misread labels or values.
 - If OCR, pixel measurements, a model reading or the image disagree on a number or label, keep the uncertainty and ask for verification against the original. Do not resolve the conflict by guessing.

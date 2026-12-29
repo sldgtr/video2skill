@@ -5,6 +5,7 @@ import { runSource } from './run.mjs';
 import { ingest } from './pipeline.mjs';
 import { compileTranscript, renderSkill } from './compiler.mjs';
 import { writeBundle, safePath } from './output.mjs';
+import { destinationSlot } from './destination.mjs';
 
 const source = { type: 'string', description: 'Video URL, article URL (article=true), local video, subtitle, Markdown, HTML or text file' };
 const review = {
@@ -95,13 +96,15 @@ async function callTool(name, args) {
       model: process.env.VIDEO2SKILL_MODEL, baseUrl: process.env.VIDEO2SKILL_BASE_URL
     });
   } else recipe = args.text ? compileTranscript(args.text, args.title) : await ingest(args.source, {workspaceOnly:true});
-  if (args.briefOnly) return { risk: recipe.risk, brief: recipe.brief, segments:recipe.segments, warnings: recipe.warnings };
+  const destinations = recipe.parameters.filter(destinationSlot);
+  const slots = destinations.length ? {parameters:destinations} : {};
+  if (args.briefOnly) return { ...slots, risk: recipe.risk, brief: recipe.brief, segments:recipe.segments, warnings: recipe.warnings };
   const summary = { title: recipe.name, chapters: recipe.chapters, tools: recipe.prerequisites,
-    risk: recipe.risk, warnings: recipe.warnings || [] };
+    ...slots, risk: recipe.risk, warnings: recipe.warnings || [] };
   if (inspect) return summary;
   const skill = args.outDir ? await writeBundle(recipe, args.outDir, true) : renderSkill(recipe);
   return { ...summary, skill, steps: recipe.steps, segments:recipe.segments, workflow: recipe.workflow, visualEvidence: recipe.visualEvidence,
-    highRiskCommands: recipe.steps.filter(s => s.requiresConfirmation).map(s => s.text) };
+    highRiskCommands: recipe.steps.filter(s => s.command && s.requiresConfirmation).map(s => s.text) };
 }
 
 async function respond(line) {

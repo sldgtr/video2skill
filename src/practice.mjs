@@ -27,6 +27,8 @@ function parseLine(line) {
 
 function plan(step) {
   const id = 'S' + step.id;
+  if (step.confirmationGate?.kind === 'destination')
+    return {id,status:'blocked',detail:'External delivery requires a live, operator-confirmed destination. Practice never sends anything.'};
   if (step.requiresConfirmation || step.requiresElevation || step.reviewNote || step.continuation || step.risks.length)
     return { id, status: 'blocked', detail: 'Review the flagged source step before practice.' };
   if (step.role === 'heading' && !step.command) return { id, status: 'context', detail: 'Heading only.' };

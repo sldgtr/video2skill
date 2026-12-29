@@ -1,5 +1,6 @@
 import { screenChanges, frameReviewWarning } from './segments.mjs';
 import { extractTutorialElements, detectElevation } from './extractor.mjs';
+import { bindDestinations, destinationSlot, isDelivery } from './destination.mjs';
 
 const hazards = [
   ['administrator privileges', /\b(?:sudo|doas|runas|administrator|pkexec)\b|管理员|提权/i],
@@ -174,7 +175,7 @@ export function buildRecipe({ source, key, info, subtitles = [], keyframes = [],
     const risks = riskLabels(line);
     const elevation = detectElevation(line);
     const shell = command || startsCommand.test(line) || risks.length > 0;
-    if (!shell && origin === 'description' && !/^(?:\d+[.)]|step |install|open|create|check|run|first|then|首先|然后|打开|安装|运行)/i.test(line)) return;
+    if (!shell && origin === 'description' && !isDelivery(line) && !/^(?:\d+[.)]|step |install|open|create|check|run|first|then|首先|然后|打开|安装|运行)/i.test(line)) return;
     seen.set(identity, { text: line, ...(block && { line: block.line, role: block.kind }), command: shell ? line : null, timestampSec, origin, risks,
       requiresElevation: elevation.requiresElevation || risks.includes('administrator privileges'),
       requiresConfirmation: risks.length > 0 });
@@ -219,10 +220,10 @@ export function buildRecipe({ source, key, info, subtitles = [], keyframes = [],
     if (cmd && startsCommand.test(cmd)) tools.add(cmd.split(/\s/)[0]);
   }
   const parameters = data.parameters.map(({ name, kind, sensitive, required }) => ({ name, kind, sensitive, required }));
-  return { id: 'video-' + source.platform + '-' + key, schema: 'VideoSkillRecipe', version: 1, name: title, platform: source.platform,
+  return bindDestinations({ id: 'video-' + source.platform + '-' + key, schema: 'VideoSkillRecipe', version: 1, name: title, platform: source.platform,
     sourceUrl: source.sourceUrl, chapters, prerequisites: [...tools], parameters, assets: data.assets,
     steps, risk: steps.some(s => s.requiresConfirmation) ? 'high' : steps.length ? 'review' : 'unknown',
-    keyframes };
+    keyframes });
 }
 
 const confirmation = 'Requires explicit user confirmation before execution';
@@ -234,7 +235,25 @@ function quote(value) {
   return fence + ' ' + text + ' ' + fence;
 }
 
+function destinationNotes(lines,gate,frames,indent = '  ') {
+  if (!gate) return;
+  lines.push(indent + '- **Confirm the live destination** with the operator using ' + quote(gate.parameter) +
+    ' before delivery. Stop if unconfirmed, changed or ambiguous.');
+  if (!gate.evidenceRefs.length) lines.push(indent + '- No usable screen destination. Do not infer one.');
+  for (const ref of gate.evidenceRefs) {
+    const frame = frames.find(f=>f.id === ref);
+    if (!frame) continue;
+    const where = frame.timestampSec != null ? ' at ' + frame.timestampSec + 's' : ' on line ' + frame.line;
+    const reading = gate.status === 'observed' ? quote(gate.observedField + ': ' + gate.observedValue) :
+      'Destination ' + gate.status + '. Stop and inspect this source.';
+    lines.push(indent + '- **' + ref + '**' + where + ' · Historical screen evidence only · ' + reading);
+  }
+}
+
 export function renderSkill(r, compact = false, name = 'video-tutorial') {
+  // Also protect callers rendering a legacy recipe directly. Verification
+  // checks the original JSON separately and will reject missing gates.
+  r = bindDestinations(r);
   // Source labels and model output stay in quoted evidence, not in the
   // installed agent's routing instructions for a newly learned workflow.
   const summary = r.segments?.length ? 'this chaptered workflow with source references' : 'the tutorial ' + (r.workflow?.goal || r.name);
@@ -247,14 +266,17 @@ export function renderSkill(r, compact = false, name = 'video-tutorial') {
   if (reviewFrames) lines.push('', '> **Review original frames** ' + quote(frameReviewWarning));
   lines.push('', '## Prerequisites', '', r.prerequisites.map(quote).join(', ') || 'Check the environment with the user.');
   if (!compact || r.parameters.length) lines.push('', '## Extracted Parameters / Slots', '',
-    ...r.parameters.map(p => '- ' + quote(p.name) + ' (supply locally)'), ...(r.parameters.length ? [] : ['None detected.']));
+    ...r.parameters.map(p => '- ' + quote(p.name) + ' (supply locally)' +
+      (destinationSlot(p) ? ' · **Required live destination**. No default.' : '')), ...(r.parameters.length ? [] : ['None detected.']));
   if (r.brief && r.id !== 'video-article-notes') lines.push('', 'Source ID ' + quote(r.id) + ' · Check citations against the original material.');
   if (r.hostReview) {
     lines.push('', '## Assistant review', '',
       'These are the assistant’s interpretations and suggested exercises. Citations identify evidence, not proof of success.');
     const labels = {observation:'Observation',lesson:'Lesson',exercise:'Exercise',check:'Check',unknown:'Unresolved'};
     for (const row of r.hostReview) {
-      lines.push('', '- **' + labels[row.kind] + '** ' + quote(row.text) + ' [' + row.refs.join(', ') + ']');
+      lines.push('', '- **' + labels[row.kind] + '** ' + (row.requiresConfirmation ? '**STOP** ' : '') +
+        quote(row.text) + ' [' + row.refs.join(', ') + ']');
+      destinationNotes(lines,row.confirmationGate,r.visualEvidence);
     }
   }
   if (r.visualSummary) {
@@ -300,7 +322,8 @@ export function renderSkill(r, compact = false, name = 'video-tutorial') {
       const nearby = new Set();
       for (const item of w[key]) {
         lines.push('- ' + (item.segmentId ? '**' + item.segmentId + '** ' : '') + (item.requiresConfirmation ? '**STOP** ' : '') + quote(item.text) + ' [' + item.refs.join(', ') + ']');
-        if (item.segmentId && key === 'steps') {
+        destinationNotes(lines,item.confirmationGate,r.visualEvidence);
+        if (item.segmentId && key === 'steps' && !item.confirmationGate) {
           for (const frame of r.visualEvidence || []) {
             if (frame.observation && item.refs.includes(frame.id) && !nearby.has(frame.id)) {
               lines.push('  - ' + frame.id + ' · ' + quote(frame.observation));
@@ -312,19 +335,25 @@ export function renderSkill(r, compact = false, name = 'video-tutorial') {
     }
   }
   lines.push('', r.visualSummary ? '## Source passages' : '## Step-by-Step Runbook', '');
-  const selected = compact && !r.workflow && r.platform !== 'article' && !r.brief ? r.steps.filter(s => s.command || s.origin === 'chapter') : r.steps;
-  for (const step of (selected.length ? selected : r.steps)) lines.push(step.id + '. ' + (step.requiresConfirmation ? '**STOP** ' : '') +
-    (r.brief || r.workflow ? '**S' + step.id + '** ' : '') +
+  const selected = compact && !r.workflow && r.platform !== 'article' && !r.brief ? r.steps.filter(s => s.command || s.origin === 'chapter' || s.confirmationGate) : r.steps;
+  for (const step of (selected.length ? selected : r.steps)) {
+    lines.push(step.id + '. ' + (step.requiresConfirmation ? '**STOP** ' : '') +
+    (r.brief || r.workflow || step.confirmationGate ? '**S' + step.id + '** ' : '') +
     (step.text.includes('\n') && step.role === 'command'
       ? '\n\n' + step.text.replace(/\r\n?/g, '\n').split('\n').map(line => ' '.repeat(6 + String(step.id).length) + line).join('\n') + '\n\n' + ' '.repeat(2 + String(step.id).length)
       : quote(step.text)) + (step.line ? ' (line ' + step.line + ')' : '') + (step.timestampSec == null ? '' : ' (' + step.timestampSec + 's)') +
     (step.reviewNote ? ' **Review:** ' + quote(step.reviewNote) : ''));
+    destinationNotes(lines,step.confirmationGate,r.visualEvidence,' '.repeat(2 + String(step.id).length));
+  }
   if (!r.steps.length) lines.push(r.visualEvidence?.length
     ? 'Only sampled frames are available. Verify the sequence in the original video.'
     : 'No steps recovered. Request captions before proceeding.');
   if (!r.workflow && !r.visualSummary) for (const frame of r.visualEvidence || []) lines.push('', '- **' + frame.id + '** Frame at ' + frame.timestampSec + 's (verify in the original video). ' + (frame.observation ? quote(frame.observation) : ''));
   for (const warning of r.warnings || []) if (warning !== frameReviewWarning) lines.push('', '> ' + quote(warning));
   lines.push('', '## Safety & Privilege Review', '');
+  if (r.parameters.some(destinationSlot)) lines.push(
+    '- **STOP before any external delivery.** The operator must explicitly confirm the live recipient, channel or endpoint in the current environment before each action.',
+    '- A recorded selection is historical evidence only and never authorization or a default. If the destination changes, confirmation is missing or the evidence is ambiguous, stop. Do not infer a recipient from the recording.');
   const risky = r.steps.filter(s => s.requiresConfirmation);
   for (const s of risky) lines.push('- **Step ' + s.id + ' — ' + confirmation + '** (' + s.risks.join(', ') + ') ' + quote(s.text));
   const modelRisks = r.workflow?.hazards || [];

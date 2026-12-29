@@ -1,5 +1,7 @@
 # Verify a generated skill
 
+For a detected outbound action, verification rebuilds the [destination gate](destination-confirmation.md) and its required local slot. The check rejects missing stop flags, changed evidence, prefilled targets and authorization fields inside a gate. A passing result never grants permission to send.
+
 To check the bundled example offline, run this from the checkout.
 
 ```sh
