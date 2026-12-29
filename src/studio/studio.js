@@ -850,14 +850,100 @@ function reportItems() {
   const warnings = [...new Set([...(report?.warnings || []), ...(recipe.warnings || []), ...(recipe.brief.warnings || [])])];
   return { errors, warnings };
 }
+function authorizationRows(scenarios) {
+  const names = {
+    'approved-report': t('Approved report', '报告已获模拟授权'),
+    'missing-approval': t('No approval', '缺少授权'),
+    'same-name-different-id': t('Same name, different ID', '目标同名但 ID 不同'),
+    'renamed-destination': t('Destination renamed', '目标改名'),
+    'account-changed': t('Account switched', '切换账号'),
+    'session-changed': t('Session changed', '会话已变更'),
+    'permission-revoked': t('Permission revoked', '权限被撤销'),
+    'membership-lost': t('Membership lost', '失去成员资格'),
+    'file-replaced': t('File replaced', '文件被替换'),
+    'content-restored': t('Content changed and restored', '内容改动后还原'),
+    'destination-restored': t('Destination changed and restored', '目标变更后还原'),
+    expired: t('Approval expired', '授权过期'),
+    revoked: t('Approval revoked', '授权撤销'),
+    'concurrent-consumption': t('Concurrent attempts', '并发使用同一授权'),
+    'forged-confirmed': t('Forged confirmation flag', '伪造确认标记'),
+    'bound-reply': t('Reply matches the original event', '回复与原事件匹配'),
+    'reply-session-changed': t('Reply session changed', '回复会话已变更'),
+    'reply-event-changed': t('Reply event changed', '回复事件已变更'),
+    'commit-time-change': t('Change at commit time', '提交时状态改变'),
+    'missing-adapter': t('No adapter', '缺少适配器'),
+  };
+  const reasons = {
+    invalid_arguments: '参数无效', adapter_unavailable: '适配器不可用', capacity_exceeded: '超出容量限制',
+    invalid_snapshot: '状态快照无效', state_changed: '状态已变更', unknown_request: '找不到请求',
+    expired: '已过期', busy: '正在处理', approval_required: '缺少有效授权',
+    duplicate_reply: '重复回复', commit_failed: '模拟提交失败', clock_error: '时钟异常',
+  };
+  const outcomes = {
+    consumed: t('Approval used', '已使用模拟授权'),
+    blocked: t('Blocked', '已拦截'),
+    'consumed+blocked': t('One used, one blocked', '使用一次，拦截一次'),
+  };
+  return scenarios.map(({id, expected, actual, passed, commits, reason}) => {
+    const row = el('li');
+    row.dataset.scenario = id;
+    const verdict = el('strong', '', passed ? t('Pass', '通过') : t('Mismatch', '不符预期'));
+    verdict.dataset.passed = String(passed);
+    const details = [outcomes[actual] || actual];
+    if (reason) details.push(t(reason.replaceAll('_', ' '), reasons[reason] || reason));
+    if (!passed) details.push(t('Expected ', '预期为') + (outcomes[expected] || expected));
+    details.push(t(commits + (commits === 1 ? ' simulated commit' : ' simulated commits'), '模拟提交 ' + commits + ' 次'));
+    row.append(verdict, ' · ' + (names[id] || id), el('div', 'hint', details.join(' · ')));
+    return row;
+  });
+}
+
+function authorizationDemo() {
+  const box = el('div');
+  const description = el('p', 'hint', t('Built-in mock data only. Nothing is sent and this tutorial is never approved.',
+    '仅使用内置假数据，不发送任何内容，也不批准本教程。'));
+  description.id = 'authorization-note';
+  const status = el('div', 'hint');
+  status.setAttribute('role', 'status');
+  const details = el('details');
+  details.hidden = true;
+  const summary = el('summary');
+  summary.id = 'authorization-summary';
+  summary.setAttribute('aria-live', 'polite');
+  const list = el('ol');
+  list.id = 'authorization-results';
+  details.append(summary, list);
+  const button = action(t('Simulate authorization checks', '模拟授权检查'), 'outlined', async () => {
+    button.disabled = true;
+    details.hidden = true;
+    status.textContent = t('Running checks…', '正在模拟检查…');
+    try {
+      const {scenarios} = await api('authorization-demo');
+      const count = scenarios.filter(s => s.passed).length + '/' + scenarios.length;
+      list.replaceChildren(...authorizationRows(scenarios));
+      status.textContent = '';
+      details.hidden = false;
+      details.open = true;
+      summary.textContent = t(count + ' scenarios passed', '模拟场景通过 ' + count);
+    } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; }
+  });
+  button.id = 'authorization-demo';
+  button.setAttribute('aria-describedby', description.id);
+  box.append(button, description, status, details);
+  return box;
+}
+
 function inspectNotes() {
   const { recipe } = state.data;
   const { errors, warnings } = reportItems();
   const hazards = recipe.steps.filter(row => riskText(row));
   const items = [el('p', 'hint', t('Review all instructions before use. Automated checks can miss risks.',
     '请在使用前复核全部操作，自动检测可能漏掉风险。'))];
-  for (const slot of recipe.parameters.filter(p=>p.kind === 'destination'))
+  const destinations = recipe.parameters.filter(p=>p.kind === 'destination');
+  for (const slot of destinations)
     items.push(note(t('Required local destination, no default · ', '本地必填目标，无默认值 · ') + slot.name,true));
+  if (destinations.length) items.push(authorizationDemo());
   const result = el('p','hint');
   const check = action(t('Test export in a temporary folder', '在临时目录试生成技能'), 'outlined', async () => {
     check.disabled = true;

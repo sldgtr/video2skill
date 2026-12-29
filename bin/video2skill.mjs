@@ -41,15 +41,31 @@ const usage = [
   '  --base-url URL     OpenAI-compatible API root, keys via environment only',
   '  --goal TEXT        Custom objective for model review',
   '  --rehearse         Test the bundle in a temporary directory before writing',
-  '  mcp                Serve MCP over stdio',
+  '  authorization-demo Run the in-memory authorization checks without sending anything',
+  '  mcp [--demo-actions] Serve MCP over stdio, optionally with fixed, simulated actions',
   '  setup --agent codex|antigravity|dsh|claude|cursor|gemini|windsurf|opencode|all [--apply] [--skill] [--local [--whisper small]]'
 ].join('\n');
 
 async function main(args) {
-  if (args[0] === 'mcp') return (await import('../src/mcp.mjs')).serve();
+  if (args[0] === 'mcp') {
+    if (args.length > 2 || (args.length === 2 && args[1] !== '--demo-actions'))
+      throw new Error('Usage: mcp [--demo-actions]');
+    const {serve} = await import('../src/mcp.mjs');
+    if (args.length === 1) return serve();
+    const {createActionSimulator} = await import('../src/action-simulator.mjs');
+    return serve({actionTools:createActionSimulator().runtime.tools});
+  }
+  if (args[0] === 'authorization-demo') {
+    if (args.length !== 1) throw new Error('The demo accepts no action data.');
+    const {runAuthorizationDemo} = await import('../src/action-simulator.mjs');
+    const report = await runAuthorizationDemo();
+    console.log(JSON.stringify(report,null,2));
+    if (!report.ok) process.exitCode=1;
+    return;
+  }
   if (args[0] === 'setup') return (await import('../src/setup.mjs')).setupCli(args.slice(1));
   if (!args.length || args.includes('--help') || args.includes('-h')) return console.log(usage);
-  if (args[0] === '--version') return console.log('1.5.0');
+  if (args[0] === '--version') return console.log('1.6.0');
   if (args[0] === 'studio') {
     const open = args[1] === '--open';
     if (args.length > (open ? 2 : 1)) throw new Error('Usage: studio [--open]');
@@ -167,7 +183,7 @@ async function main(args) {
   else {
     const text = format === 'agents-md' ? renderSkill(recipe, true) :
       JSON.stringify(format === 'brief' ? { ...recipe.brief, segments:recipe.segments,
-        ...(recipe.parameters.some(destinationSlot) && {parameters:recipe.parameters.filter(destinationSlot)}),
+        ...(recipe.parameters.some(destinationSlot) && {parameters:recipe.parameters.filter(destinationSlot),runtimePolicy:recipe.runtimePolicy}),
         ...(recipe.visualSummary && {visualSummary:recipe.visualSummary,visualEvidence:recipe.visualEvidence,warnings:recipe.warnings}),
         frameTimes:recipe.visualEvidence.filter(f=>!f.sourceRef).map(f=>f.timestampSec), requestCount:requestCount(recipe) } : recipe, null, 2) + '\n';
     if (!out) process.stdout.write(text);

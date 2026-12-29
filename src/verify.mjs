@@ -289,7 +289,9 @@ export function verifyRecipe(recipe) {
     }
     // Rebuild from the text and frame readings, never from the supplied gate
     // or its status. Removing a gate, unblocking it or adding a default fails.
-    check(isDeepStrictEqual(bindDestinations(recipe),recipe),
+    // v1.5 destination bundles remain readable. The runtime applies the
+    // same live checks to them and never accepts policy from the document.
+    check(isDeepStrictEqual(bindDestinations(recipe,{legacy:!Object.hasOwn(recipe,'runtimePolicy')}),recipe),
       'Missing or altered destination gate, required local slot or evidence.');
     if (recipe.parameters.some(destinationSlot)) warnings.push(
       'Stop before delivery. Require operator confirmation of the current destination. Historical selections do not grant permission.');

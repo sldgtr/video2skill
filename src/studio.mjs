@@ -188,6 +188,11 @@ export async function startStudio({idleMs = 0} = {}) {
         return send(res,200,preview(current));
       }
       const input = await json(req);
+      if (url.pathname === '/api/authorization-demo') {
+        if (url.search || Object.keys(input).length) throw new Error('The authorization demo accepts only an empty JSON object.');
+        const {runAuthorizationDemo} = await import('./action-simulator.mjs');
+        return send(res,200,await runAuthorizationDemo());
+      }
       if (url.pathname === '/api/install') return send(res,200,await install(input.id));
       if (url.pathname === '/api/practice') {
         if (!current || current.id !== input.id) throw new Error('Preview the current source again.');

@@ -24,3 +24,7 @@ export * from './verify.mjs';
 export * from './speech-api.mjs';
 export * from './managed.mjs';
 export * from './studio.mjs';
+export { createActionRuntime } from './action-runtime.mjs';
+export { createRecipeActionRuntime } from './recipe-runtime.mjs';
+export { createActionSimulator, runAuthorizationDemo } from './action-simulator.mjs';
+export { serve as serveMcp } from './mcp.mjs';

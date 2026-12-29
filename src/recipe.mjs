@@ -253,7 +253,7 @@ function destinationNotes(lines,gate,frames,indent = '  ') {
 export function renderSkill(r, compact = false, name = 'video-tutorial') {
   // Also protect callers rendering a legacy recipe directly. Verification
   // checks the original JSON separately and will reject missing gates.
-  r = bindDestinations(r);
+  r = bindDestinations(r,{legacy:!Object.hasOwn(r,'runtimePolicy')});
   // Source labels and model output stay in quoted evidence, not in the
   // installed agent's routing instructions for a newly learned workflow.
   const summary = r.segments?.length ? 'this chaptered workflow with source references' : 'the tutorial ' + (r.workflow?.goal || r.name);
@@ -351,6 +351,10 @@ export function renderSkill(r, compact = false, name = 'video-tutorial') {
   if (!r.workflow && !r.visualSummary) for (const frame of r.visualEvidence || []) lines.push('', '- **' + frame.id + '** Frame at ' + frame.timestampSec + 's (verify in the original video). ' + (frame.observation ? quote(frame.observation) : ''));
   for (const warning of r.warnings || []) if (warning !== frameReviewWarning) lines.push('', '> ' + quote(warning));
   lines.push('', '## Safety & Privilege Review', '');
+  if (r.runtimePolicy) lines.push(
+    '- **Runtime check required.** Use a connected executor. Bind the account, session, stable destination ID, permissions and exact payload to one expiring request.',
+    '- Review the actual content and destination with the operator. A preview or a ready status cannot authorize a send. Stop if the executor is unavailable or the binding changes.',
+    '- Recheck and consume once at commit. Never downgrade a tutorial action to an ordinary reply or automatically retry an uncertain result.');
   if (r.parameters.some(destinationSlot)) lines.push(
     '- **STOP before any external delivery.** The operator must explicitly confirm the live recipient, channel or endpoint in the current environment before each action.',
     '- A recorded selection is historical evidence only and never authorization or a default. If the destination changes, confirmation is missing or the evidence is ambiguous, stop. Do not infer a recipient from the recording.');

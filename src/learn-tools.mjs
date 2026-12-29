@@ -64,8 +64,8 @@ function summary(result, args) {
   const destinations = (r.parameters || []).filter(destinationSlot);
   return { pages, info: {
     ...(post && {sourceUrl:post.canonicalUrl}),
-    ...(destinations.length && {parameters:destinations,
-      destinationPolicy:'STOP before delivery. The operator must confirm the current destination for each action. Never reuse a recorded target.'}),
+    ...(destinations.length && {parameters:destinations,runtimePolicy:r.runtimePolicy,
+      destinationPolicy:'STOP before delivery. The operator must confirm the current destination for each action. Never reuse a recorded target. Require a connected executor to recheck the binding and exact content at commit time. A preview cannot approve delivery.'}),
     mode, modelRequests, sourceId:r.id, risk:r.risk, saved:Boolean(args.outDir), visualSummary:r.visualSummary,
     warnings:(r.warnings || []).map(w=>/^Caption download failed:|^Keyframes skipped:/.test(w)
       ? 'Some media could not be retrieved. Review the source locally.' : redact(w)), verification, practice,

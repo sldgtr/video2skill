@@ -301,6 +301,11 @@ dialog::backdrop { background: #1424375c; backdrop-filter: blur(2px); }
 #inspected ul { padding-left: 1.3rem; }
 #inspected li { margin-bottom: .6rem; }
 #inspected button { margin-top: 1rem; }
+#authorization-summary { cursor: pointer; margin-top: .6rem; font-weight: 600; }
+#authorization-results { padding-left: 1.65rem; margin-block: .6rem 0; font-size: .92rem; }
+#authorization-results li { border-top: 1px solid var(--line); padding-top: .45rem; }
+#authorization-results [data-passed=true] { color: var(--green); }
+#authorization-results [data-passed=false] { color: var(--deep-red); }
 @keyframes enter { from { opacity: .2; transform: translateY(5px); } }
 @keyframes drawer { from { transform: translateX(35px); opacity: .75; } }
 @keyframes spin { to { transform: rotate(1turn); } }

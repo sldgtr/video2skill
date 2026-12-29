@@ -111,7 +111,7 @@ export function destinationSlot(p) {
 // Derive both JSON layers from source and observations. Call again after
 // visual analysis and after merging the model excerpts. Never accept gate
 // policy, a chosen value, or a permission flag from the model.
-export function bindDestinations(recipe) {
+export function bindDestinations(recipe, {legacy = false} = {}) {
   const frames = (recipe.visualEvidence || []).map(f=>({
     id:f.id,timestampSec:f.timestampSec,values:selections(f),
     sendControl:/^(?:Buttons?|按钮)\s*[:：][^\n]*(?:\b(?:send|post|upload|publish|share|forward)\b|发送|上传|发布|转发|分享)/im.test(f.observation || '')
@@ -184,6 +184,17 @@ export function bindDestinations(recipe) {
     result.brief = {...recipe.brief,evidence};
   }
   result.parameters = [...recipe.parameters.filter(p=>!destinationSlot(p)),...slots.values()];
-  if (slots.size) result.risk = 'high';
+  // Static requirements only. Never export a live ID, grant, digest or
+  // previously approved account as part of the authorization contract.
+  delete result.runtimePolicy;
+  if (slots.size) {
+    result.risk = 'high';
+    if (!legacy) result.runtimePolicy = {
+      protocol:'video2skill/action-v1', origin:'tutorial', confirmation:'per-action',
+      singleUse:true, onMismatch:'stop', onUnavailable:'stop',
+      bind:['accountId','sessionId','bindingId','conversationId','destinationId','destinationName',
+        'operation','slot','payloadDigest','byteLength','fileName','replyTo','requestId','expiresAt']
+    };
+  }
   return result;
 }

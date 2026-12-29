@@ -6,6 +6,7 @@ import { ingest } from './pipeline.mjs';
 import { compileTranscript, renderSkill } from './compiler.mjs';
 import { writeBundle, safePath } from './output.mjs';
 import { destinationSlot } from './destination.mjs';
+import { createActionRuntime } from './action-runtime.mjs';
 
 const source = { type: 'string', description: 'Video URL, article URL (article=true), local video, subtitle, Markdown, HTML or text file' };
 const review = {
@@ -18,7 +19,12 @@ const review = {
   goal: { type: 'string', description: 'Optional extraction goal when useModel is true.' }
 };
 const learning = createLearningTools();
+const requestId = {type:'string',maxLength:64,description:'Opaque request ID from prepare_action on this trusted host session.'};
 const tools = [
+  ['prepare_action', 'Preview an action registered by the host. Display names, a recording and a preview cannot authorize a delivery. Blocks without a connected executor.',
+    {actionId:{type:'string',maxLength:256,description:'ID assigned by the trusted host. Never a destination, URL, path or approval.'}}],
+  ['validate_action', 'Recheck the current account, session, stable target, content and permission. A ready result is a snapshot only. Does not commit.',{requestId}],
+  ['consume_authorization', 'Recheck and commit a registered action once through the trusted adapter. May cause an external effect. Never use to preview or retry an uncertain result.',{requestId}],
   ['learn_tutorial', 'Learn a workflow from a tutorial in one request. For pasted content set kind=text. Returns cited steps, an offline practice report if requested, or a ticket. No paid model fallback.', learnInput],
   ['learn_result', 'Collect a pending tutorial or read its next chapter using the ticket from learn_tutorial.', resultInput],
   ['learn_images', 'Read a page of actual images from a ready shareImages ticket. Images may reach your assistant provider. Follow imageAccess and nextPage separately from text chapters.', imageInput],
@@ -48,7 +54,7 @@ function invalid(spec, value) {
     (spec.pattern && !new RegExp(spec.pattern).test(value)))) || (spec.enum && !spec.enum.includes(value));
 }
 
-async function callTool(name, args) {
+async function callTool(name, args, actions) {
   const tool = tools.find(t => t.name === name);
   const props = tool?.inputSchema.properties;
   if (!tool || !args || typeof args !== 'object' || tool.inputSchema.required.some(k=>!Object.hasOwn(args,k)))
@@ -61,6 +67,12 @@ async function callTool(name, args) {
     const expected = spec.enum ? spec.enum.join(', ') : spec.type === 'integer'
       ? 'an integer from ' + spec.minimum + ' to ' + spec.maximum : spec.type;
     throw new Error('Invalid ' + key + '. Expected ' + expected + '.');
+  }
+  // Keep the operator interface outside the protocol. Do not dispatch names
+  // provided by clients to arbitrary members of a runtime or adapter.
+  if (name === 'prepare_action' || name === 'validate_action' || name === 'consume_authorization') {
+    try { return await actions[name](args); }
+    catch { return {status:'blocked',reason:'executor_unavailable'}; }
   }
   if (name === 'learn_tutorial') return learning.start(args);
   if (name === 'learn_result') return learning.get(args);
@@ -97,7 +109,7 @@ async function callTool(name, args) {
     });
   } else recipe = args.text ? compileTranscript(args.text, args.title) : await ingest(args.source, {workspaceOnly:true});
   const destinations = recipe.parameters.filter(destinationSlot);
-  const slots = destinations.length ? {parameters:destinations} : {};
+  const slots = destinations.length ? {parameters:destinations,runtimePolicy:recipe.runtimePolicy} : {};
   if (args.briefOnly) return { ...slots, risk: recipe.risk, brief: recipe.brief, segments:recipe.segments, warnings: recipe.warnings };
   const summary = { title: recipe.name, chapters: recipe.chapters, tools: recipe.prerequisites,
     ...slots, risk: recipe.risk, warnings: recipe.warnings || [] };
@@ -107,7 +119,7 @@ async function callTool(name, args) {
     highRiskCommands: recipe.steps.filter(s => s.command && s.requiresConfirmation).map(s => s.text) };
 }
 
-async function respond(line) {
+async function respond(line,actions) {
   const error = (code, message, id = null) => ({ jsonrpc: '2.0', id, error: { code, message } });
   let request;
   try { request = JSON.parse(line); } catch { return error(-32700, 'Parse error'); }
@@ -116,13 +128,13 @@ async function respond(line) {
   if (id === undefined) return;
   const ok = result => ({ jsonrpc: '2.0', id, result });
   if (method === 'initialize') return ok({ protocolVersion: '2024-11-05', capabilities: { tools: {} },
-    serverInfo: { name: 'video2skill', version: '1.5.0' } });
+    serverInfo: { name: 'video2skill', version: '1.6.0' } });
   if (method === 'ping') return ok({});
   if (method === 'tools/list') return ok({ tools });
   if (method !== 'tools/call') return error(-32601, 'Method not found', id);
   if (!tools.some(t => t.name === params?.name)) return error(-32602, 'Unknown tool', id);
   try {
-    const result = await callTool(params.name, params.arguments);
+    const result = await callTool(params.name, params.arguments, actions);
     if (params.name === 'learn_images') return ok(result);
     return ok({ content: [{ type: 'text', text: JSON.stringify(result) }] });
   } catch (e) {
@@ -130,9 +142,11 @@ async function respond(line) {
   }
 }
 
-export async function serve() {
+// Inject only the three tool capabilities from trusted host code. Standalone
+// stdio never loads adapters from arguments, configuration paths or recipes.
+export async function serve({actionTools = createActionRuntime().tools} = {}) {
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
-    const response = await respond(line);
+    const response = await respond(line,actionTools);
     if (response && !process.stdout.write(JSON.stringify(response) + '\n'))
       await once(process.stdout,'drain');
   }

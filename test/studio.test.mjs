@@ -42,6 +42,33 @@ test('Studio protects the session, doesn’t accept raw file paths or auto-send 
   assert.equal((await post('reason',{id:data.id,provider:'managed'})).status,400);
 });
 
+test('Studio authorization demo accepts only a private empty request and leaves the preview unchanged', async t=>{
+  const {origin,post}=await session(t);
+  const endpoint='authorization-demo';
+  assert.equal((await fetch(origin+'/api/'+endpoint)).status,403);
+  for (const headers of [{origin:'https://example.org'},{'X-Video2Skill':'wrong'}])
+    assert.equal((await post(endpoint,{},headers)).status,403);
+  for (const payload of [null,[],true,'',Buffer.alloc(0),{confirmed:true},{id:'preview'},{destination:'custom'},{extra:null}])
+    assert.equal((await post(endpoint,payload)).status,400);
+  assert.equal((await post(endpoint+'?confirmed=true',{})).status,400);
+  assert.equal((await post(endpoint,{}, {'Content-Type':'text/plain'})).status,400);
+
+  const baseline=await post(endpoint,{});
+  assert.equal(baseline.status,200);
+  const {data:preview}=await post('prepare',{kind:'article',text:'# PrivateFixture\nSelect CSV.\nSend the report.'});
+  assert.ok(preview.recipe.parameters.some(p=>p.kind==='destination'));
+  const {status,data}=await post(endpoint,{});
+  assert.equal(status,200);
+  assert.equal(data.simulation,true);
+  assert.deepEqual(data,baseline.data);
+  assert.equal(data.ok,true);
+  assert.ok(data.scenarios.every(s=>s.passed && s.expected===s.actual));
+  assert.ok(data.scenarios.some(s=>s.actual==='blocked' && s.reason && s.commits===0));
+  assert.ok(data.scenarios.some(s=>s.actual==='consumed' && s.commits===1));
+  assert.doesNotMatch(JSON.stringify(data),/PrivateFixture/);
+  assert.equal((await post('rehearse',{id:preview.id})).status,200);
+});
+
 test('Studio serves the shared X parser and requires article consent even on an opted-in host', async t=>{
   const {origin,post}=await session(t);
   const old=process.env.VIDEO2SKILL_X_POSTS;
@@ -120,8 +147,9 @@ test('Studio requires independent audio approval and consumes upload tickets at 
 
 test('Studio sends just the brief to a loopback fixture, then rehearses the exact reviewed output',async t=>{
   const {post}=await session(t);
-  let payload,auth;
+  let payload,auth,demoStatus;
   const service=createServer(async(req,res)=>{
+    demoStatus=(await post('authorization-demo',{})).status;
     let raw='';
     for await (const part of req) raw+=part;
     payload=JSON.parse(raw);
@@ -137,6 +165,7 @@ test('Studio sends just the brief to a loopback fixture, then rehearses the exac
     baseUrl:'http://127.0.0.1:'+service.address().port+'/v1',apiKey:'example-key',approved:true});
   assert.equal(result.status,200);
   assert.equal(auth,'Bearer example-key');
+  assert.equal(demoStatus,409);
   assert.doesNotMatch(JSON.stringify(payload),/Unrelated discussion|example-key/);
   assert.match(result.data.markdown,/Test workflow/);
   assert.doesNotMatch(JSON.stringify(result.data),/example-key/);
