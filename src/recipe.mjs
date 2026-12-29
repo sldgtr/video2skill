@@ -259,8 +259,8 @@ export function renderSkill(r, compact = false, name = 'video-tutorial') {
   }
   if (r.visualSummary) {
     const v = r.visualSummary;
-    lines.push('', '## Visual evidence', '', v.analyzed + ' of ' + v.total + ' images analyzed · ' +
-      v.unique + ' distinct images · ' + v.ocrRead + ' with OCR text.',
+    lines.push('', '## Visual evidence', '', 'Images analyzed ' + v.analyzed + '/' + v.total +
+      ' · Distinct images ' + v.unique + ' · With OCR text ' + v.ocrRead,
       '', 'Check these approximate measurements and untrusted OCR readings against the original. They do not prove an action or outcome.');
     for (const row of v.comparisons) lines.push('', '- ' + quote(row.text) + ' [' + row.refs.join(', ') + ']');
     for (const frame of r.visualEvidence) {
@@ -311,7 +311,7 @@ export function renderSkill(r, compact = false, name = 'video-tutorial') {
       }
     }
   }
-  lines.push('', '## Step-by-Step Runbook', '');
+  lines.push('', r.visualSummary ? '## Source passages' : '## Step-by-Step Runbook', '');
   const selected = compact && !r.workflow && r.platform !== 'article' && !r.brief ? r.steps.filter(s => s.command || s.origin === 'chapter') : r.steps;
   for (const step of (selected.length ? selected : r.steps)) lines.push(step.id + '. ' + (step.requiresConfirmation ? '**STOP** ' : '') +
     (r.brief || r.workflow ? '**S' + step.id + '** ' : '') +

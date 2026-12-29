@@ -174,7 +174,12 @@ async function main(args) {
       await writeFile(out, text, { flag: 'wx' });
     }
   }
-  if (out) console.error('Wrote ' + recipe.steps.length + ' steps to ' + out);
+  if (out) {
+    const v = recipe.visualSummary;
+    const detail = v ? recipe.steps.length + ' source passages and ' + v.analyzed + '/' + v.total +
+      ' image readings' : recipe.steps.length + ' steps';
+    console.error('Wrote ' + detail + ' to ' + out);
+  }
   if (repairDir) {
     const { saveRepair } = await import('../src/practice-export.mjs');
     try {

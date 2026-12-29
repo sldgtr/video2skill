@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { analyzeVisuals, measurePixels } from '../src/visual-analysis.mjs';
@@ -37,7 +37,9 @@ test('pixel statistics and comparison extrema are deterministic and tied to the 
 });
 
 test('approved structured images preserve article positions across segments, duplicates and partial downloads',async t=>{
-  const dir = await mkdtemp(path.join(tmpdir(),'v2s-reviewed-'));
+  // On macOS /var is a symlink. Use the actual temporary directory so
+  // the bundle writer can keep rejecting links in every path component.
+  const dir = await mkdtemp(path.join(await realpath(tmpdir()),'v2s-reviewed-'));
   t.after(()=>rm(dir,{force:true,recursive:true}));
   const photos=Array.from({length:10},(_,i)=>({url:'https://pbs.twimg.com/media/image'+i+'.jpg'}));
   const post = formatXStatus({code:200,tweet:{id:'7654',text:'A plain link https://pbs.twimg.com/media/Unrelated.jpg',media:{photos}}},
