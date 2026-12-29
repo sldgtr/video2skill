@@ -26,16 +26,20 @@ export function isDelivery(text) {
     const start = match.index + match[0].length;
     const tail = value.slice(start,start+180).trimStart().replace(/^["'”’」】\]]\s*/,'');
     if (negative.test(before) || localOnly.test(tail)) continue;
+    const verb = match[0].toLowerCase();
+    if (verb === 'forward' && (/\b(?:go|move|step|fast|navigate|skip)\s*$/i.test(before) ||
+        /^(?:arrow|navigation|to (?:the )?next (?:page|screen|slide|step))\b/i.test(tail))) continue;
     const outgoingObject = /^(?:status (?:report|update)|account (?:report|summary)|folder (?:to|via)|settings (?:to|via)|address (?:to|via))\b/i.test(tail);
     if (configuration.test(tail) && !outgoingObject) continue;
     if (button.test(before)) return true;
     if (/^[:=]/.test(tail) || noun.test(before)) continue;
-    const verb = match[0].toLowerCase();
     if (verb === 'push' && !target.test(tail) && !/^(?:origin|upstream|commits?|changes?|tags?|branch)\b/i.test(tail)) continue;
     if (/^(?:send|resend|upload|publish|deliver|distribute|broadcast|dispatch)$/.test(verb)) return true;
     if (target.test(tail) || /^(?:\S+\s+){0,5}(?:to|via|with|into|on)\s+\S/i.test(tail)) return true;
     if (directive.test(before) && (tail || /^(?:share|submit|post|forward)$/i.test(verb))) return true;
   }
+  if (/^(?:分享|转发)[。！!]?$/u.test(value.trim()) ||
+      /(?<!不要|禁止|取消|切勿)(?:点击|单击|按下|轻触|选择|点按)\s*[“「『"'【]?分享[”」』"'】]?(?:按钮)?(?:$|[。！!，,\s])/u.test(value)) return true;
   for (const match of value.matchAll(chineseAction)) {
     const left = value.slice(Math.max(0,match.index-20),match.index);
     const right = value.slice(match.index+match[0].length,match.index+match[0].length+30);
@@ -110,7 +114,7 @@ export function destinationSlot(p) {
 export function bindDestinations(recipe) {
   const frames = (recipe.visualEvidence || []).map(f=>({
     id:f.id,timestampSec:f.timestampSec,values:selections(f),
-    sendControl:/^(?:Buttons?|按钮)\s*[:：][^\n]*(?:\b(?:send|post|upload|publish|share|forward)\b|发送|上传|发布|转发)/im.test(f.observation || '')
+    sendControl:/^(?:Buttons?|按钮)\s*[:：][^\n]*(?:\b(?:send|post|upload|publish|share|forward)\b|发送|上传|发布|转发|分享)/im.test(f.observation || '')
   }));
   const byId = new Map(frames.map(f=>[f.id,f]));
   const all = evidenceIn(frames), missing = evidenceIn([]);

@@ -151,6 +151,26 @@ test('a generic confirmation only inherits delivery context from a recipient and
   }
 });
 
+test('Chinese share controls retain the channel while ordinary forward navigation stays local',async()=>{
+  for (const instruction of ['点击分享','点击“分享”按钮','按下「分享」','点击确认']) {
+    const images=[image(8.333)];
+    const input=prepareReview(compileTranscript(clip(instruction)),{segmentSeconds:30},images);
+    const result=await reason(input,images,{provider:'llama',readControls:true},async req=>req.images.length ?
+      JSON.stringify({fields:[{label:'频道',value:'运营群'}],actions:['分享'],context:'聊天'}) :
+      step(instruction));
+    valid(result);
+    assert.equal(result.steps[0].confirmationGate.observedValue,'运营群');
+    assert.equal(result.workflow.steps[0].requiresConfirmation,true);
+    assert.equal(result.workflow.steps[0].linkedReading,'F1');
+    assert.doesNotMatch(JSON.stringify(result.parameters),/运营群/);
+  }
+  for (const text of ['Press the forward arrow','Go forward to the next page','Move forward','点击分享设置','不要点击分享']) {
+    const result=review(['Language: English'],text);
+    valid(result);
+    assert.equal(slots(result).length,0,text);
+  }
+});
+
 test('each external action requires its own slot and cannot pick a recipient from another segment',async()=>{
   const input=compileTranscript(clip(report)+'\n\n00:00:40.000 --> 00:00:41.000\nPublish the update.');
   const images=[image(8.333),image(40.5)];
