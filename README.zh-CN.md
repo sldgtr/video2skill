@@ -8,13 +8,13 @@
 
 **[在线试用](https://sldgtr.github.io/video2skill/)** · 粘贴文章、VTT 或 SRT 字幕，查看精简内容、检查风险提示并下载 SKILL.md。文本只在浏览器本地处理，无需登录或安装。
 
-**[下载 v1.3.0](https://github.com/sldgtr/video2skill/releases/download/v1.3.0/video2skill-1.3.0.zip)** · 解压后用 Node.js 20+ 执行 `node bin/video2skill.mjs studio --open`。
+**[下载 v1.4.0](https://github.com/sldgtr/video2skill/releases/download/v1.4.0/video2skill-1.4.0.zip)** · 解压后用 Node.js 20+ 执行 `node bin/video2skill.mjs studio --open`。
 
 ![本机工作台从无声录屏中读取选项和数值](./assets/studio-result.png)
 
 [这段 12 秒实录](https://github.com/sldgtr/video2skill/releases/download/v1.1.0/silent-studio.mp4)没有音轨和字幕。用本地 Qwen3-VL 2B 读取[第 6.18 秒的画面](./assets/silent-input.png)，能读出录屏里的 `Focused` 和 `450`。单张截图不能证明点击顺序，操作步骤还得对照原视频核实。[复测步骤](docs/silent-demo.md)
 
-把教程文章、字幕或视频整理成可复用的工作流，附原文行号或时间戳。基础提取离线可用。需要时可以加上本地转写、画面识别和模型推理。
+把教程文章、字幕或视频整理成可复用的工作流，附原文行号或时间戳。基础提取离线可用。需要时可以加上本地 OCR 与画面测量、本地转写和模型推理。1.4 版本新增了不依赖视觉模型的本地读图，以及经用户同意后向当前助手分享图片的能力。
 
 [原始字幕](examples/demo-tutorial.vtt) → [生成的手册](examples/demo-skill/SKILL.md) · [结构化步骤](examples/demo-skill/recipe.json)
 
@@ -40,7 +40,7 @@ node bin/video2skill.mjs --demo --out ./demo-skill
 
 ## 用当前源码学一遍教程
 
-在解压后的 v1.3.0 目录或源码仓库中运行以下命令。前两条从本地文章生成技能并校验，第三条在临时目录核对文件复制结果。
+在解压后的 v1.4.0 目录或源码仓库中运行以下命令。前两条从本地文章生成技能并校验，第三条在临时目录核对文件复制结果。
 
 ~~~sh
 node bin/video2skill.mjs learn examples/workflow-article.md --mode host --out first-lesson
@@ -48,19 +48,25 @@ node bin/video2skill.mjs verify first-lesson
 node bin/video2skill.mjs learn examples/practice/pass.md --mode host --practice --out copy-check
 ~~~
 
-`learn` 能接收[文章、字幕、本机视频和公开直链](docs/learn.md)，根据[画面变化和字幕](docs/frames.md)选取截图，[按章节整理](docs/segments.md)后保留时间和来源。纯画面视频需要 FFmpeg 和[本地视觉模型](docs/managed.md)。[受控验证](docs/practice.md)只在临时目录里检查支持的文件操作，不运行教程脚本。
+`--mode host` 只准备文本。`--mode fast` 用 FFmpeg 抽帧并记录本地 OCR 与近似画面测量，不运行视觉大模型。`--mode local` 会额外用已安装的本地模型复核。命令行在 fast 模式下只有显式传入 `--transcribe` 才加入本地语音。详细说明见[学习指南](docs/learn.md)、[抽帧与本地读数](docs/frames.md)、[按章节整理](docs/segments.md)和[受控验证](docs/practice.md)。受控验证只在临时目录检查支持的文件操作，不运行教程脚本。
 
 ### 读取 X 和 Twitter 公开帖
 
-已知是视频时，直接用带 `/video/1` 的链接，或在 MCP 指定 `kind: "video"`，由 yt-dlp 读取视频。
+已知是视频时，用带 `/video/1` 的链接或在 MCP 指定 `kind: "video"`，由 yt-dlp 读取视频。普通帖子链接需要允许 FxTwitter 解析，命令行给 `learn` 加 `--x-posts`，MCP 服务端设置 `VIDEO2SKILL_X_POSTS=1`，工作台在“文章网页”下勾选授权。
 
-普通帖子链接需要[允许 FxTwitter 解析](docs/learn.md#public-xtwitter-status-links)。命令行给 `learn` 加 `--x-posts`，MCP 在服务端设置 `VIDEO2SKILL_X_POSTS=1`，工作台在“文章网页”下勾选授权。解析服务会收到公开作者和帖子编号，链接中的跟踪参数会先去掉。私密内容请直接粘贴到本机工作台。
+要在本机读取公开帖配图，配合 `fast`、`auto` 或 `local` 模式使用 `--gallery`。
 
-插件按原文顺序保留正文、图片链接和嵌入视频的位置，图片内容需要对照原帖核实。无旁白的视频会标明截图时间，请回看原帧再判断操作意图和结果。
+~~~sh
+node bin/video2skill.mjs learn 'https://x.com/USER/status/ID' --x-posts --gallery --mode fast --out x-review
+~~~
+
+MCP 还需服务端设置 `VIDEO2SKILL_ALLOW_VISION=1`，调用时传 `gallery: true` 或设置服务端 `VIDEO2SKILL_GALLERY=1`。图片要交给当前助手，需要用户同意、服务端 `VIDEO2SKILL_SHARE_IMAGES=1` 以及单次 `shareImages: true`，默认关闭。就绪的分享任务会返回 `imageAccess`，再用 `learn_images` 按图片页码读取真实 JPEG，图片分页独立于文本章节。用户明确要求时，可以用 `save_visual_skill` 把已取图片页对应的助手笔记保存为新技能包，不写入图片。详见[读取 X 公开帖](docs/learn.md#public-xtwitter-status-links)、[向当前助手分享图片](docs/learn.md#share-images-with-the-current-assistant)和[安全说明](./SECURITY.md)。本地测量只是估计，未读、跳过或读取失败的图片和视频不能当作看过。
 
 [13 秒工作台实录](assets/source-practice.gif)用的是[漏建目录的教程](examples/practice/repair.md)。原版复制失败，修订版先补建目录，再核对两个文件，验证通过后可单独下载。
 
 ## 本机工作台
+
+浏览视频时先选帧数，就能预览本地 OCR 与画面测量结果。X 图文帖需要分别勾选正文和配图授权。预览不会自动调用远端视觉模型。
 
 克隆后在项目目录执行 **`npm run studio`** 或 `node bin/video2skill.mjs studio --open`。无需 npm install。点右上角“中文”切换，按 Ctrl+C 停止。自动打开模式在一小时无接口活动后退出。只在本机使用，不要分享终端中的私有链接。
 
@@ -130,8 +136,10 @@ Antigravity CLI 和 DeepSeek Harness 分别指定 `--agent antigravity` 和 `--a
 
 | 工具 | 参数 | 结果 |
 |---|---|---|
-| `learn_tutorial` | `source`，可选 `goal`、`kind`、`outDir` | 返回带出处的草稿材料或任务票据。可用 `practice` 验证支持的原始操作。自动解析 X 帖子需服务端设置 `VIDEO2SKILL_X_POSTS=1`。 |
-| `learn_result` | `ticket`，可选 `page`、`waitSeconds` | 在原会话中取回处理结果或下一章。 |
+| `learn_tutorial` | `source`，可选 `goal`、`kind`、`outDir`、`mode`、`gallery`、`shareImages` | 返回带出处的草稿材料或任务票据。X 解析和配图需要服务端开关，图片分享需服务端启用并在本次调用中明确授权。 |
+| `learn_result` | `ticket`，可选 `page`、`waitSeconds` | 在原会话中取回结果、下一章正文或分享任务的 `imageAccess`。 |
+| `learn_images` | `ticket`、`page` | 从就绪的分享任务取一页真实 JPEG 图片，每页最多 3 张、2 MiB。 |
+| `save_visual_skill` | `ticket`、`outDir`、`items` | 仅在用户明确要求时，把助手对已取图片的解读和出处另存为新技能包。解读待复核，图片不落盘。 |
 | `inspect_video_tutorial` | `source` | 只读预览标题、章节、工具和风险。远程 yt-dlp 预览仅检查元数据。 |
 | `video_to_skill` | `source`、可选 `outDir` | 手册、结构化步骤和风险清单。写入范围限服务工作目录内。 |
 | `compile_transcript_to_skill` | `text`、可选 `title` | 在内存中编译粘贴的笔记或带时间戳的字幕。 |

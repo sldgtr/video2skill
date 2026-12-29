@@ -20,8 +20,12 @@ for (const entry of [['bin/video2skill.mjs','mcp'], ['bin/video2skill-mcp.mjs']]
     assert.equal(bad.error.code, -32700);
     assert.deepEqual(out.map(r => r.id), [0,1,2,3,4,5,6,7]);
     assert.equal(out[0].result.protocolVersion, '2024-11-05');
+    assert.equal(out[0].result.serverInfo.version,'1.4.0');
     assert.deepEqual(out[1].result.tools.map(t=>t.name).sort(),
-      ['compile_transcript_to_skill','inspect_video_tutorial','learn_result','learn_tutorial','video_to_skill']);
+      ['compile_transcript_to_skill','inspect_video_tutorial','learn_images','learn_result','learn_tutorial','save_visual_skill','video_to_skill']);
+    const schema = out[1].result.tools.find(t=>t.name==='save_visual_skill').inputSchema;
+    assert.deepEqual(schema.required,['ticket','outDir','items']);
+    assert.deepEqual(schema.properties.items.items.required,['kind','text','refs']);
     const payload = i => JSON.parse(out[i].result.content[0].text);
     assert.deepEqual(payload(2).highRiskCommands, ['sudo true']);
     assert.ok(payload(3).tools.includes('node'));
@@ -31,6 +35,48 @@ for (const entry of [['bin/video2skill.mjs','mcp'], ['bin/video2skill-mcp.mjs']]
     assert.deepEqual(out[7].result, {});
   });
 }
+
+test('visual save schema rejects missing and additional parameters before ticket lookup',()=>{
+  const item = {kind:'lesson',text:'PRIVATE',refs:['F1']};
+  const valid = {ticket:'PRIVATE',outDir:'PRIVATE',items:[item]};
+  const calls = [{ticket:valid.ticket},{outDir:valid.outDir,items:[item]},{ticket:valid.ticket,outDir:valid.outDir},
+    {...valid,program:'PRIVATE'},...['PRIVATE',[],[null],[{...item,program:'PRIVATE'}],[{...item,refs:'F1'}],
+      [{...item,refs:['F1','F1']}],[{...item,kind:'run'}],[{text:'PRIVATE',kind:'lesson'}]].map(items=>({...valid,items})),valid];
+  const input = calls.map((args,id)=>JSON.stringify({jsonrpc:'2.0',method:'tools/call',id,
+    params:{name:'save_visual_skill',arguments:args}})).join('\n')+'\n';
+  const res = spawnSync(process.execPath,['bin/video2skill-mcp.mjs'],{input,encoding:'utf8',
+    env:{...process.env,VIDEO2SKILL_ALLOW_VISION:'1',VIDEO2SKILL_SHARE_IMAGES:'1'}});
+  assert.equal(res.status,0,res.stderr);
+  assert.doesNotMatch(res.stdout,/PRIVATE/);
+  const results = res.stdout.trim().split('\n').map(line=>JSON.parse(line).result);
+  assert.equal(results.length,calls.length);
+  for (const [i,result] of results.entries()) {
+    assert.ok(result.isError);
+    assert.match(result.content[0].text,i<3?/Missing required/:i===3?/Unsupported argument/:i===calls.length-1?/expired/:/Invalid items/);
+  }
+});
+
+test('image handoff rejects invalid pages, unknown keys and missing server permissions over stdio',()=>{
+  const calls = [
+    ['learn_images',{ticket:'private',page:0}],
+    ['learn_images',{ticket:'private',shareImages:true}],
+    ['learn_images',{ticket:'private'}],
+    ['learn_tutorial',{source:'private',mode:'fast'}],
+    ['learn_tutorial',{source:'private',gallery:true}],
+    ['learn_tutorial',{source:'private',shareImages:true}],
+    ['learn_tutorial',{source:'private',shareImages:'true'}]
+  ];
+  const input=calls.map(([name,args],id)=>JSON.stringify({jsonrpc:'2.0',method:'tools/call',id,params:{name,arguments:args}})).join('\n')+'\n';
+  const res=spawnSync(process.execPath,['bin/video2skill-mcp.mjs'],{input,encoding:'utf8',
+    env:{...process.env,VIDEO2SKILL_ALLOW_VISION:'',VIDEO2SKILL_SHARE_IMAGES:''}});
+  assert.equal(res.status,0,res.stderr);
+  assert.doesNotMatch(res.stdout,/private/);
+  const patterns=[/page/,/Unsupported argument/,/VIDEO2SKILL_SHARE_IMAGES/,/VIDEO2SKILL_ALLOW_VISION/,/VIDEO2SKILL_X_POSTS/,/VIDEO2SKILL_SHARE_IMAGES/,/boolean/];
+  res.stdout.trim().split('\n').map(line=>JSON.parse(line).result).forEach((result,i)=>{
+    assert.ok(result.isError);
+    assert.match(result.content[0].text,patterns[i]);
+  });
+});
 
 test('MCP prepares an article for the host and refuses tool-supplied credentials or server overrides', () => {
   const article = {article:true,text:'# Recipe\nA short story.\nOpen the working directory.\nNever run an unknown script.',briefOnly:true,focus:'focused'};

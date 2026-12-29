@@ -47,7 +47,13 @@ export function planSegments(recipe) {
   if (seconds === undefined) return undefined;
   const { evidence, budget } = recipe.brief;
   if ((recipe.visualEvidence?.length || 0) > 36) throw new Error('Select at most 36 frames.');
-  const entries = [...evidence, ...(recipe.visualEvidence || [])].sort((a,b) => timestamp(a)-timestamp(b));
+  const visuals = recipe.visualEvidence || [];
+  const entries = [...evidence, ...visuals];
+  if (visuals.some(f=>f.sourceRef)) {
+    // An article has line numbers rather than a playback clock. Place a
+    // picture next to its original URL, including repeated occurrences.
+    entries.sort((a,b)=>(a.line || 0)-(b.line || 0));
+  } else entries.sort((a,b) => timestamp(a)-timestamp(b));
   const result = [];
   let title, previous;
   for (const group of windows(recipe, entries, seconds)) {
@@ -66,7 +72,7 @@ export function planSegments(recipe) {
         // too. Do not silently drop conditions to fit the next action.
         frames = 0;
         used = 0;
-        if (previous && context(previous)) {
+        if (previous && (context(previous) || item.sourceRef === previous.id)) {
           part.refs.push(previous.id);
           used = previous.text.length;
         }
@@ -85,7 +91,7 @@ export function planSegments(recipe) {
 
 export function requestCount(recipe) {
   const frames = recipe.visualEvidence?.length || 0;
-  if (recipe.segments) return recipe.segments.length + Math.ceil(frames / FRAME_BATCH);
+  if (recipe.segments) return recipe.segments.length + Math.ceil((recipe.visualEvidence || []).filter(f=>!f.sameAs).length / FRAME_BATCH);
   return recipe.brief?.evidence?.length || frames ? (frames ? 2 : 1) : 0;
 }
 
@@ -98,6 +104,7 @@ export function coverageWarnings(recipe, workflow) {
   const reported = new Set();
   const warnings = [];
   for (const frame of recipe.visualEvidence || []) {
+    if (frame.sourceRef || (frame.preview && frame.preview === frame.observation)) continue;
     const values = new Map();
     for (const line of (frame.observation || '').split('\n')) {
       const field = /^([^:：]{1,45})[:：]\s*([-+]?\d+(?:[.,]\d+)?%?)$/.exec(line);
@@ -128,6 +135,7 @@ export function coverageWarnings(recipe, workflow) {
 export function screenChanges(frames = []) {
   const last = new Map(), changes = [];
   for (const frame of frames) {
+    if (frame.sourceRef || (frame.preview && frame.preview === frame.observation)) continue;
     const fields = new Map();
     for (const line of (frame.observation || '').split('\n')) {
       const match = /^([^:：\n]{1,45})[:：]\s*(.{1,65})$/.exec(line);

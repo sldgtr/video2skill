@@ -27,7 +27,8 @@ function page(data, headers = {}, statusCode = 200) {
 
 function network(t, responses = [], lookup = async () => [address], doh = async () => assert.fail()) {
   for (const key of ['VIDEO2SKILL_X_POSTS', 'VIDEO2SKILL_PUBLIC_DNS_HOSTS', 'VIDEO2SKILL_PUBLIC_DNS',
-    'VIDEO2SKILL_LEARN_LOCAL', 'VIDEO2SKILL_WHISPER']) {
+    'VIDEO2SKILL_LEARN_LOCAL', 'VIDEO2SKILL_WHISPER', 'VIDEO2SKILL_ALLOW_VISION',
+    'VIDEO2SKILL_LEARN_FAST', 'VIDEO2SKILL_GALLERY', 'VIDEO2SKILL_SHARE_IMAGES']) {
     const old = process.env[key];
     delete process.env[key];
     t.after(() => { if (old !== undefined) process.env[key] = old; else delete process.env[key]; });
@@ -267,4 +268,32 @@ test('public DNS sees only the provider hostname, ordinary pages keep their own 
   await assert.rejects(fetchArticle('https://example.org/'), /X post/);
   assert.equal(requests.length, 2);
   assert.equal(requests[1].options.headers.Accept, 'text/html, application/xhtml+xml, text/markdown, text/plain');
+});
+
+test('only structured X photos become attachments, including repeated article positions and multiline text', async t => {
+  const cdn = 'https://pbs.twimg.com/media/';
+  const embed = key => ({type:'atomic',entityRanges:[{key}]});
+  const article = {
+    title:'Guide\npart 2',
+    content:{
+      blocks:[{text:'Intro\r\n' + cdn + 'body.jpg'},embed(0),
+        {type:'code-block',text:'a\nb'},embed(1),embed(0)],
+      entityMap:['pic','video'].map((mediaId,key)=>({key,value:{type:'MEDIA',data:{mediaItems:[{mediaId}]}}}))
+    },
+    media_entities:[
+      {media_id:'video',media_info:{__typename:'ApiVideo',original_img_url:cdn+'poster.jpg'}},
+      {media_id:'pic',media_info:{__typename:'ApiImage',original_img_url:cdn+'pic.jpg?tracking=secret'}},
+      {media_id:'unused',media_info:{original_img_url:cdn+'orphan.jpg'}}
+    ]
+  };
+  const photos = [{url:cdn+'last?format=png&token=secret'}];
+  network(t,[page(post({article,media:{photos}})),page(post({text:cdn+'body.jpg'}))]);
+  const result = await fetchArticle(source,enabled);
+  assert.deepEqual(result.attachments, [
+    {line:9,url:cdn+'pic.jpg'}, {line:18,url:cdn+'pic.jpg'}, {line:20,url:cdn+'last?format=png'}
+  ]);
+  for (const {line,url} of result.attachments) assert.equal(result.text.split('\n')[line-1],url.split('?')[0]);
+  assert.match(result.text,/\[Embedded video 1\]/);
+  assert.doesNotMatch(JSON.stringify(result),/secret|poster|orphan/);
+  assert.deepEqual((await fetchArticle(source,enabled)).attachments,[]);
 });

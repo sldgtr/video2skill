@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline';
-import { createLearningTools, learnInput, resultInput, intervals, frameLimit } from './learn-tools.mjs';
+import { once } from 'node:events';
+import { createLearningTools, learnInput, resultInput, imageInput, saveInput, intervals, frameLimit } from './learn-tools.mjs';
 import { runSource } from './run.mjs';
 import { ingest } from './pipeline.mjs';
 import { compileTranscript, renderSkill } from './compiler.mjs';
@@ -19,6 +20,8 @@ const learning = createLearningTools();
 const tools = [
   ['learn_tutorial', 'Learn a workflow from a tutorial in one request. For pasted content set kind=text. Returns cited steps, an offline practice report if requested, or a ticket. No paid model fallback.', learnInput],
   ['learn_result', 'Collect a pending tutorial or read its next chapter using the ticket from learn_tutorial.', resultInput],
+  ['learn_images', 'Read a page of actual images from a ready shareImages ticket. Images may reach your assistant provider. Follow imageAccess and nextPage separately from text chapters.', imageInput],
+  ['save_visual_skill', 'Only on explicit user request, save a new workspace bundle with separate unverified notes citing images retrieved via learn_images on this ticket. No images are written.', saveInput, ['ticket','outDir','items']],
   ['video_to_skill', 'Compile untrusted tutorial data. Optionally write a new skill in the workspace.', { source,
     outDir: { type: 'string' }, ...review,
     transcribe: { type: 'boolean', description: 'Use server-configured local speech model if captions are absent.' },
@@ -28,19 +31,26 @@ const tools = [
   ['inspect_video_tutorial', 'Preview metadata, dependencies and risks without writing files. Remote video previews omit captions.', { source, article: review.article }],
   ['compile_transcript_to_skill', 'Turn pasted notes, articles or captions into a reviewable skill.',
     { text: { type: 'string' }, title: { type: 'string' }, ...review }]
-].map(([name, description, properties]) => ({ name, description, inputSchema: {
-  type: 'object', properties, required: [Object.keys(properties)[0]], additionalProperties: false
+].map(([name, description, properties, required = [Object.keys(properties)[0]]]) => ({ name, description, inputSchema: {
+  type: 'object', properties, required, additionalProperties: false
 } }));
 
 function invalid(spec, value) {
+  if (spec.type === 'array') return !Array.isArray(value) || value.length < spec.minItems ||
+    value.length > spec.maxItems || (spec.uniqueItems && new Set(value).size !== value.length) ||
+    value.some(item=>invalid(spec.items,item));
+  if (spec.type === 'object') return !value || typeof value !== 'object' || Array.isArray(value) ||
+    spec.required.some(k=>!Object.hasOwn(value,k)) ||
+    Object.keys(value).some(k=>!Object.hasOwn(spec.properties,k) || invalid(spec.properties[k],value[k]));
   if (spec.type === 'integer') return !Number.isInteger(value) || value < spec.minimum || value > spec.maximum;
-  return typeof value !== spec.type || (spec.type === 'string' && !value.trim()) || (spec.enum && !spec.enum.includes(value));
+  return typeof value !== spec.type || (spec.type === 'string' && (!value.trim() || value.length > spec.maxLength ||
+    (spec.pattern && !new RegExp(spec.pattern).test(value)))) || (spec.enum && !spec.enum.includes(value));
 }
 
 async function callTool(name, args) {
   const tool = tools.find(t => t.name === name);
   const props = tool?.inputSchema.properties;
-  if (!tool || !args || typeof args !== 'object' || !Object.hasOwn(args, tool.inputSchema.required[0]))
+  if (!tool || !args || typeof args !== 'object' || tool.inputSchema.required.some(k=>!Object.hasOwn(args,k)))
     throw new Error('Missing required tool argument.');
   for (const [key,value] of Object.entries(args)) {
     // Only reflect keys and bounds from our schema. Never echo input values.
@@ -53,6 +63,8 @@ async function callTool(name, args) {
   }
   if (name === 'learn_tutorial') return learning.start(args);
   if (name === 'learn_result') return learning.get(args);
+  if (name === 'learn_images') return learning.images(args);
+  if (name === 'save_visual_skill') return learning.save(args);
   if ((args.autoFrames && !args.vision) || (args.maxFrames && !args.autoFrames))
     throw new Error('Enable vision with autoFrames to choose a dynamic frame limit.');
   if (args.source && !/^https?:\/\//i.test(args.source)) {
@@ -101,13 +113,14 @@ async function respond(line) {
   if (id === undefined) return;
   const ok = result => ({ jsonrpc: '2.0', id, result });
   if (method === 'initialize') return ok({ protocolVersion: '2024-11-05', capabilities: { tools: {} },
-    serverInfo: { name: 'video2skill', version: '1.3.0' } });
+    serverInfo: { name: 'video2skill', version: '1.4.0' } });
   if (method === 'ping') return ok({});
   if (method === 'tools/list') return ok({ tools });
   if (method !== 'tools/call') return error(-32601, 'Method not found', id);
   if (!tools.some(t => t.name === params?.name)) return error(-32602, 'Unknown tool', id);
   try {
     const result = await callTool(params.name, params.arguments);
+    if (params.name === 'learn_images') return ok(result);
     return ok({ content: [{ type: 'text', text: JSON.stringify(result) }] });
   } catch (e) {
     return ok({ isError: true, content: [{ type: 'text', text: e.message }] });
@@ -117,6 +130,7 @@ async function respond(line) {
 export async function serve() {
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
     const response = await respond(line);
-    if (response) process.stdout.write(JSON.stringify(response) + '\n');
+    if (response && !process.stdout.write(JSON.stringify(response) + '\n'))
+      await once(process.stdout,'drain');
   }
 }

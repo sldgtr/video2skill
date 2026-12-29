@@ -36,36 +36,43 @@ function clean(value) {
 
 function articleBody(article, warnings) {
   const { blocks, entityMap } = article?.content || {};
-  if (!Array.isArray(blocks)) return '';
+  if (!Array.isArray(blocks)) return [];
   // Media are not in reading order. Join block -> entity -> media by ID.
-  // Do not expose signed video variants or fetch any of these attachments.
+  // Keep links distinct from ordinary text, even if the text is a CDN URL.
   const media = new Map(), byKey = new Map();
   for (const item of Array.isArray(article.media_entities) ? article.media_entities : []) {
-    if (typeof item?.media_id === 'string') media.set(item.media_id, item.media_info);
+    const info = item?.media_info;
+    if (typeof item?.media_id === 'string' && item.media_id) {
+      const video = info?.__typename === 'ApiVideo' || Array.isArray(info?.variants);
+      media.set(item.media_id, video ? 'video' : photoLink(info?.original_img_url));
+    }
   }
   for (const row of Array.isArray(entityMap) ? entityMap : []) {
     const items = row?.value?.data?.mediaItems;
     if (row?.value?.type === 'MEDIA' && Array.isArray(items)) byKey.set(String(row.key), items);
   }
   const lines = [];
-  let embeds = 0, videos = 0, ordered = 0;
+  let embeds = 0, videos = 0, ordered = 0, invalid = 0, remaining = 4096;
   for (const block of blocks) {
     if (block?.type !== 'ordered-list-item') ordered = 0;
     if (block?.type === 'atomic') {
       const refs = Array.isArray(block.entityRanges) ? block.entityRanges : [];
-      // Bound expansion even if a malformed response repeats the same key.
+      // Repeated references are meaningful. Bound the join independently
+      // of the input byte limit to prevent quadratic expansion.
       for (const ref of refs) {
         const key = String(ref?.key);
         const items = byKey.get(key);
-        byKey.delete(key);
+        if (!items?.length) invalid++;
         for (const item of items || []) {
-          const info = media.get(item?.mediaId);
-          media.delete(item?.mediaId);
-          const image = photoLink(info?.original_img_url);
-          if (image) lines.push(image);
-          else if (info?.__typename === 'ApiVideo') lines.push('[Embedded video ' + ++videos + ']');
+          if (!remaining) break;
+          remaining--;
+          const entry = media.get(item?.mediaId);
+          if (entry === 'video') lines.push('[Embedded video ' + ++videos + ']');
+          else if (entry) lines.push(entry);
+          else invalid++;
         }
       }
+      if (!refs.length) invalid++;
       embeds++;
       continue;
     }
@@ -76,34 +83,51 @@ function articleBody(article, warnings) {
     else lines.push((prefixes.get(block.type) || '') + text);
   }
   if (embeds) warnings.push('X article embeds were not inspected (' + embeds + ' blocks). Check the original for media and missing context.');
-  return lines.join('\n\n');
+  if (videos) warnings.push('X article embedded videos were not inspected (' + videos + ').');
+  if (invalid) warnings.push('Skipped unsupported X article embeds (' + invalid + ').');
+  if (!remaining) warnings.push('X article reached the 4096 media reference limit. Review the original for omissions.');
+  return lines;
 }
 
-function photoLink(url) {
-  // Retain only a plain media path. No embedded images or signed queries.
-  if (typeof url !== 'string') return '';
-  return /^https:\/\/pbs\.twimg\.com\/media\/[a-z0-9_-]+(?:\.(?:jpg|jpeg|png|webp|gif))?(?=[?#]|$)/i.exec(url)?.[0] || '';
+export function photoLink(url) {
+  if (typeof url !== 'string' || url.length > 8192 || /[\x00-\x20\x7f\\]/.test(url)) return null;
+  const match = /^https:\/\/pbs\.twimg\.com\/media\/([a-z0-9_-]{1,256})(?:\.(jpg|jpeg|png|webp|gif))?(?=[?#]|$)/i.exec(url);
+  if (!match) return null;
+  const format = (match[2] || new URL(url).searchParams.get('format') || 'jpg').toLowerCase();
+  if (!/^(jpg|jpeg|png|webp|gif)$/.test(format)) return null;
+  const text = match[0];
+  return { text, url: match[2] ? text : text + '?format=' + format,
+    id: match[1], format: format === 'jpeg' ? 'jpg' : format };
 }
 
 export function formatXStatus(data, { id, canonicalUrl, user }) {
   const tweet = data?.tweet;
   if (data?.code !== 200 || data.error || data.errors || tweet?.id !== id) return null;
   const warnings = [];
-  const longText = articleBody(tweet.article, warnings);
-  const body = longText || clean(tweet.text);
+  const blocks = articleBody(tweet.article, warnings);
+  const longText = blocks.length > 0;
+  if (!longText && clean(tweet.text)) blocks.push(clean(tweet.text));
   const media = tweet.media;
   const attachedVideo = Array.isArray(media?.videos) && media.videos.some(video =>
     video && typeof video === 'object' && (video.type === 'video' || clean(video.url) || video.duration > 0));
   const photos = Array.isArray(media?.photos) ? media.photos : [];
   const links = photos.map(p=>photoLink(p?.url)).filter(Boolean);
-  if (!body && !links.length && !attachedVideo) return null;
+  if (!blocks.length && !links.length && !attachedVideo) return null;
   if (photos.length) warnings.push('X post images were not inspected. Review the original post for visual details.');
+  if (photos.length > links.length) warnings.push('Skipped unsupported X post images (' + (photos.length - links.length) + ').');
   if (attachedVideo) warnings.push('X post video was not inspected in article mode.');
   const author = clean(tweet.author?.screen_name) || user;
   const fallback = /^[a-z0-9_]{1,15}$/i.test(author) && author !== 'i' ? '@' + author + ' on X' : 'X post';
   const title = (longText && clean(tweet.article.title)) || fallback;
-  const parts = ['# ' + title, 'Source: ' + canonicalUrl, body, ...links];
-  const text = body || links.length ? parts.filter(Boolean).join('\n\n') : '';
+  const parts = [], attachments = [];
+  let line = 1;
+  for (const part of ['# ' + title, 'Source: ' + canonicalUrl, ...blocks, ...links]) {
+    if (typeof part !== 'string') attachments.push({ url: part.url, line });
+    const value = (typeof part === 'string' ? part : part.text).replace(/\r\n?/g, '\n');
+    parts.push(value);
+    line += 2 + (value.match(/\n/g)?.length || 0);
+  }
+  const text = blocks.length || links.length ? parts.join('\n\n') : '';
   // The router keeps a complete long-form article even when it embeds video.
-  return { hasVideo: attachedVideo && !longText, text, format: 'markdown', url: canonicalUrl, warnings };
+  return { hasVideo: attachedVideo && !longText, text, format: 'markdown', url: canonicalUrl, warnings, attachments };
 }

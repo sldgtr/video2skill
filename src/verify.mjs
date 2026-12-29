@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual, types } from 'node:util';
 import { prepareBrief, unsupportedNumbers } from './brief.mjs';
+import { ocrDisagrees, metricsText, validMetrics, visualSummary } from './visual-evidence.mjs';
+import { parseXStatusUrl, photoLink } from './x-status.mjs';
+import { validateHostReview } from './host-review.mjs';
 import { detectElevation } from './extractor.mjs';
 import { writeBundle } from './output.mjs';
 import { classifyCommandKind, formatTime, renderSkill, riskLabels, withinScanLimit } from './recipe.mjs';
@@ -160,20 +163,54 @@ function checkWorkflow(recipe, warnings) {
   }
   const frames = recipe.visualEvidence === undefined ? [] : recipe.visualEvidence;
   check(Array.isArray(frames), 'Invalid visual evidence list.');
+  let previousLine = 0, ocrRisk = false;
   for (const [i, frame] of frames.entries()) {
-    check(record(frame) && frame.id === 'F' + (i + 1) && seconds(frame.timestampSec)
+    check(record(frame) && frame.id === 'F' + (i + 1) &&
+      (frame.sourceRef ? frame.timestampSec === undefined : seconds(frame.timestampSec))
       && (frame.observation === undefined || text(frame.observation)), 'Invalid frame reference or timestamp.');
+    if (frame.sourceRef || recipe.visualSummary?.kind === 'gallery') {
+      const source = evidence.get(frame.sourceRef);
+      check(recipe.platform === 'article' && parseXStatusUrl(recipe.sourceUrl) &&
+        positive(frame.line) && frame.line > previousLine && source?.line === frame.line &&
+        photoLink(source.text)?.text === source.text, 'Image reference differs from its source line.');
+      previousLine = frame.line;
+    }
+    if (frame.sameAs) {
+      const original = evidence.get(frame.sameAs);
+      check(/^F[1-9]\d*$/.test(frame.sameAs) && original && !original.sameAs &&
+        original.preview === frame.preview && original.observation === frame.observation, 'Invalid duplicate reference.');
+    }
+    if (frame.metrics || frame.ocr || frame.preview || frame.sourceRef || frame.sameAs) {
+      check(recipe.visualSummary && (!frame.metrics || validMetrics(frame.metrics)), 'Invalid image measurements.');
+      if (frame.ocr) {
+        check(text(frame.ocr.engine) && text(frame.ocr.text) && frame.ocr.text.length <= 700, 'Invalid OCR evidence.');
+        if (labels(frame.ocr.text).length) ocrRisk = true;
+      }
+      const preview = [frame.metrics && metricsText(frame.metrics),frame.ocr && 'OCR · ' + frame.ocr.text].filter(Boolean).join('\n');
+      check((frame.preview || '') === preview, 'Visual preview differs from its measurements.');
+      if (!recipe.workflow) check(frame.observation === frame.preview, 'Unreviewed image interpretation.');
+      if (ocrDisagrees(frame)) check(recipe.warnings?.some(w=>w.startsWith('OCR and model numbers differ in ' + frame.id + '.')),
+        'Missing OCR disagreement warning.');
+    }
     evidence.set(frame.id, frame);
     if (frame.observation && labels(frame.observation).length) frameRisks.add(frame.observation);
   }
-  if (frames.length) warnings.push('Compare sampled frames and their descriptions with the original video.');
+  if (recipe.visualSummary) {
+    const total = recipe.visualSummary.total;
+    check(frames.length > 0 && frames.length <= 36 && positive(total) && total >= frames.length &&
+      isDeepStrictEqual(recipe.visualSummary,visualSummary(frames,total)), 'Visual summary differs from the cited images.');
+  }
+  if (frames.length) warnings.push(recipe.platform === 'article' ?
+    'Compare image observations with the original article.' : 'Compare sampled frames and their descriptions with the original video.');
   const plan = planSegments(recipe);
   check(isDeepStrictEqual(plan, recipe.segments), 'Segment boundaries or references differ from the evidence.');
   const bySegment = new Map((plan || []).map(segment => [segment.id, new Set(segment.refs)]));
   const workflow = recipe.workflow;
   if (workflow === undefined) {
-    check(recipe.steps.length, 'No source steps or grounded visual workflow to verify.');
-    return false;
+    check(recipe.steps.length || (recipe.visualSummary?.analyzed && frames.some(f=>f.preview)),
+      'No source steps or grounded visual workflow to verify.');
+    if (!recipe.steps.length) warnings.push('Visual evidence only. No transcript steps were available.');
+    return ocrRisk || frameRisks.size > 0;
   }
   check(record(workflow) && text(workflow.goal) && strings(workflow.hazards), 'Invalid workflow goal or hazard list.');
   check(Array.isArray(workflow.steps) && workflow.steps.length, 'No grounded workflow actions.');
@@ -218,7 +255,7 @@ function checkWorkflow(recipe, warnings) {
       }
       const unsupported = unconfirmedButton(row.text,cited) || unconfirmedInput(row.text,cited);
       if (section === 'steps') check(!unsupported,'Unconfirmed control or input belongs in open questions.');
-      const danger = (section === 'gaps' && unsupported) || labels(row.text).length || unsupportedNumbers(row.text, cited).length || cited.some(e => e.risks?.length || frameRisks.has(e.observation));
+      const danger = (section === 'gaps' && unsupported) || labels(row.text).length || unsupportedNumbers(row.text, cited).length || cited.some(e => e.risks?.length || frameRisks.has(e.observation) || (ocrDisagrees(e) && /\d/.test(row.text.normalize('NFKC'))));
       check(!danger || row.requiresConfirmation, 'A model action lost its risk confirmation.');
       check(!row.requiresConfirmation || hazards.has(row.text), 'A model action is missing from the hazard list.');
     }
@@ -230,7 +267,7 @@ function checkWorkflow(recipe, warnings) {
   } else if (frames.length && !citedFrame) warnings.push('No sampled frame was cited.');
   if (!workflow.checks.length || workflow.gaps.length) warnings.push('Review unresolved gaps and define an expected result before use.');
   warnings.push('References establish provenance only. Check the interpretation against the source.');
-  return hazards.size > 0;
+  return ocrRisk || hazards.size > 0;
 }
 
 export function verifyRecipe(recipe) {
@@ -240,6 +277,11 @@ export function verifyRecipe(recipe) {
     checkMetadata(recipe, warnings);
     const sourceRisk = checkSteps(recipe, warnings);
     const modelRisk = checkWorkflow(recipe, warnings);
+    if (Object.hasOwn(recipe,'hostReview')) {
+      try { validateHostReview(recipe); }
+      catch { throw new Invalid('Invalid host review or evidence references.'); }
+      warnings.push('Assistant review is unverified. Check each interpretation against its cited evidence.');
+    }
     check(!(sourceRisk || modelRisk) || recipe.risk === 'high', 'Overall risk was downgraded.');
     if (recipe.risk === 'high') warnings.push('Explicit confirmation is required for risky operations.');
     if (recipe.risk === 'unknown') warnings.push('Risk is unknown. Review the original source manually.');

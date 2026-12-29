@@ -22,6 +22,7 @@ import { rehearse, verifyRecipe } from './verify.mjs';
 const assets = new Map([
   ['/', ['index.html', 'text/html']], ['/studio.css', ['studio.css', 'text/css']],
   ['/studio.js', ['studio.js', 'text/javascript']],
+  ['/visual-evidence.mjs', ['../visual-evidence.mjs', 'text/javascript']],
   ['/x-status.mjs', ['../x-status.mjs', 'text/javascript']]
 ]);
 const videoLimit = 512 * 1024 * 1024;
@@ -56,13 +57,22 @@ function speechSettings(value) {
   return {provider, model, baseUrl, apiKey};
 }
 
-function options(input, video) {
+export function studioOptions(input, video) {
   const { transcribe, language, focus, budget, frameCount } = input;
   if (transcribe && !speechModels.some(m => m.id === transcribe)) throw new Error('Choose an installed speech model.');
   const result = { focus, budget: Number(budget ?? 6000) };
   if (input.segmentSeconds != null && input.segmentSeconds !== '')
     result.segmentSeconds = Number(input.segmentSeconds);
+  if (input.gallery != null && input.gallery !== false) {
+    if (video || input.kind !== 'articleUrl' || input.gallery !== true ||
+        input.xPosts !== true || !parseXStatusUrl(input.text))
+      throw new Error('Gallery requires a public X status URL and separate text and image permissions.');
+    result.gallery = true;
+    result.visualReview = true;
+    result.segmentSeconds ??= 300;
+  }
   if (!video) return result;
+  if (frameCount === 'auto' || Number(frameCount) > 0) result.visualReview = true;
   return { ...result, transcribe: transcribe || undefined, language: language || 'auto', frameCount: frameCount === 'auto' ? 'auto' : Number(frameCount || 0),
     maxFrames: frameCount === 'auto' ? Number(input.maxFrames || 18) : undefined };
 }
@@ -71,7 +81,7 @@ async function prepare(input) {
   const { kind, text } = input;
   if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > MAX_TEXT_BYTES)
     throw new Error('Enter a source up to 2 MiB.');
-  const opts = options(input, kind === 'videoUrl');
+  const opts = studioOptions(input, kind === 'videoUrl');
   if (kind === 'article' || kind === 'captions')
     return prepareSource(null, { ...opts, article: kind === 'article', text });
   if (!/^https?:\/\//i.test(text) || text.length > 8192) throw new Error('Enter a public web address.');
@@ -96,7 +106,7 @@ async function upload(req, searchParams, speechApi) {
   const ext = '.' + searchParams.get('ext');
   if (!LOCAL_VIDEO_EXTENSIONS.includes(ext)) throw new Error('Unsupported video file.');
   if (Number(req.headers['content-length']) > videoLimit) throw new Error('Video exceeds 512 MiB.');
-  const opts = options(Object.fromEntries(searchParams), true);
+  const opts = studioOptions(Object.fromEntries(searchParams), true);
   if (speechApi) opts.speechApi = speechApi;
   if (!speechApi && !opts.transcribe && !opts.frameCount) throw new Error('Choose transcription or frame analysis, or open the subtitles instead.');
   const dir = await mkdtemp(path.join(tmpdir(), 'video2skill-studio-'));

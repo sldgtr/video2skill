@@ -40,10 +40,10 @@ export async function learnTutorial(source, {
   kind = 'auto', goal, outDir, mode = 'auto', workspaceOnly = false,
   transcribe, language, maxFrames, segmentSeconds = 300, focus = 'balanced',
   budget = 4000, check = false, publicDns = false, vision = true,
-  xPosts, hostForText = false, runner
+  xPosts, hostForText = false, runner, gallery = false
 } = {}) {
   if (typeof source !== 'string' || !source.trim()) throw new Error('Missing source.');
-  if (!['auto','host','local'].includes(mode)) throw new Error('Choose auto, host or local.');
+  if (!['auto','host','local','fast'].includes(mode)) throw new Error('Choose auto, host, fast or local.');
   let type = sourceKind(source, kind);
   if (type !== 'text' && (/^file:|^[\\/]{2}|^["']|[\0\r\n]/i.test(source) || source.trim() !== source))
     throw new Error('Use a plain file path or public URL.');
@@ -69,16 +69,18 @@ export async function learnTutorial(source, {
     type = resolved.hasVideo ? 'video' : 'article';
   }
   const video = type === 'video';
-  const useModel = mode === 'local' || (mode === 'auto' && (video || !hostForText));
+  const galleryRequested = Boolean(vision && gallery && post && type === 'article' && (mode !== 'host' || hostForText));
+  const fast = (video && mode === 'fast' && vision) || (galleryRequested && mode !== 'local');
+  const useModel = !fast && (mode === 'local' || (mode === 'auto' && (video || !hostForText)));
   const status = useModel ? await managedStatus() : {};
   const local = Boolean(status.installed && status.runtime);
   if (type === 'video' && source.length > 8192) throw new Error('Use a shorter video address or file path.');
   if (mode === 'local' && !local) throw new Error('Managed model unavailable. Install Qwen3-VL and llama-server or choose host mode.');
-  const frames = video && local && vision;
+  const frames = video && (local || fast) && vision;
   let speech;
   if (video && transcribe !== false) {
     if (transcribe) speech = transcribe;
-    else if (mode !== 'host') {
+    else if (mode !== 'host' && !fast) {
       const list = await availableSpeechModels();
       speech = list.reverse().find(m=>m.installed)?.id;
     }
@@ -88,6 +90,7 @@ export async function learnTutorial(source, {
   const article = type === 'article' || (pasted && !isTimedTranscript(source, {preserveCues:true}));
   const prepared = await prepareSource(pasted ? null : source, {
     workspaceOnly, text: pasted ? source : undefined, article, publicDns, xPosts, focus, budget, runner,
+    gallery:galleryRequested, maxImages:maxFrames, visualReview:frames || galleryRequested,
     // Retain the canonical URL and warnings. Never refetch an already resolved post.
     fetchArticle: resolved && article ? async () => resolved : undefined,
     transcribe:speech, language, frameCount: frames ? 'auto' : 0,
@@ -109,6 +112,6 @@ export async function learnTutorial(source, {
     await mkdir(target);
   }
   const skill = outDir ? await writeBundle(recipe,outDir,workspaceOnly) : renderSkill(recipe);
-  return { recipe, skill, verification, practice:simulation, mode:local?'local':'host',
+  return { recipe, skill, verification, practice:simulation, images, mode:local?'local':fast?'fast':'host',
     modelRequests:local?requestCount(input):0 };
 }

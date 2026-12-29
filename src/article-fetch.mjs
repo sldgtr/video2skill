@@ -131,6 +131,7 @@ async function request(url, signal, publicDns, media, json = false) {
       path: url.pathname + url.search, agent: false, signal,
       headers: {
         Host: url.host, Accept: json ? 'application/json' :
+          media?.photo ? 'image/jpeg, image/png' :
           media ? 'video/*, application/octet-stream' : 'text/html, application/xhtml+xml, text/markdown, text/plain',
         ...(media?.inspect && { Range: 'bytes=0-4095' }),
         'Accept-Encoding': 'identity', 'User-Agent': 'video2skill'
@@ -142,6 +143,15 @@ async function request(url, signal, publicDns, media, json = false) {
       reject(new Error('Article connection upgrades are unsupported.'));
     });
   });
+}
+
+// Construct the entire destination here. The gallery owns body limits and
+// destroys the response without following redirects.
+export function requestXPhoto(id, format, signal, publicDns) {
+  if (typeof id !== 'string' || !/^[a-z0-9_-]{1,256}$/i.test(id) || !['jpg','png'].includes(format))
+    throw new Error('Invalid X photo.');
+  const url = new URL('https://pbs.twimg.com/media/' + id + '?format=' + format + '&name=orig');
+  return request(url, signal, publicDns === true, { photo: true });
 }
 
 async function readBody(response, url, json = false) {

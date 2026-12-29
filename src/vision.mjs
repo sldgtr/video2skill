@@ -84,7 +84,7 @@ async function scan(videoPath, dir, durationSec, extraction, subtitles, maxFrame
 }
 
 export async function readFrames({ videoPath, dir, info = {}, extraction = {}, subtitles = [], count = 3,
-  maxFrames, compactFrames = false, warn = () => {}, executor = execFileCapture }) {
+  maxFrames, compactFrames = false, highDetail = false, warn = () => {}, executor = execFileCapture }) {
   const auto = count === 'auto';
   const compact = compactFrames === true && maxFrames === undefined;
   if (maxFrames === undefined) maxFrames = compact ? 12 : 18;
@@ -131,7 +131,8 @@ export async function readFrames({ videoPath, dir, info = {}, extraction = {}, s
     }
     await executor(ffmpeg(), [
       ...input(videoPath, timestampSec), '-frames:v','1',
-      '-vf',"scale='min(iw,1024)':'min(ih,768)':force_original_aspect_ratio=decrease",
+      '-vf', highDetail ? "scale='min(iw,1280)':'min(ih,1280)':force_original_aspect_ratio=decrease"
+        : "scale='min(iw,1024)':'min(ih,768)':force_original_aspect_ratio=decrease",
       '-q:v','3','-c:v','mjpeg','-f','image2pipe','-n', dest
     ], { timeoutMs, maxBuffer: 8192, windowsHide: true });
     const file = await stat(dest).catch(() => null);

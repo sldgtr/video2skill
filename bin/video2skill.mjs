@@ -10,7 +10,7 @@ import { runSource } from '../src/run.mjs';
 const usage = [
   'video2skill <URL|video|subtitles|article> [--format skill|json|agents-md|brief] [--out PATH]',
   '  learn SOURCE       Learn a URL/file using local models when installed, otherwise prepare a host brief',
-  '  --mode auto|host|local  Select learn mode, never uses cloud inference',
+  '  --mode auto|host|fast|local  fast reads local OCR and pixels without a vision model',
   '  --practice         Exercise supported file operations in isolation without a shell',
   '  --repair-out DIR   With --practice, save a separately rechecked revision to a new directory',
   '  --segment-seconds N Split evidence by chapter, budget and time (15–3600)',
@@ -23,6 +23,7 @@ const usage = [
   '  --skill-dir DIR    Write SKILL.md and recipe.json (default: ./video-skill)',
   '  --article          Fetch a public article URL, or read .md, .txt or .html',
   '  --x-posts          Allow learn or --article to send public X author and post ID to FxTwitter',
+  '  --gallery          With learn --x-posts, fetch public X images from pbs.twimg.com for local review',
   '  --public-dns       Resolve article and direct video hosts through Google DNS (opt in)',
   '  --transcribe ID    Local speech fallback if captions are absent (e.g. small)',
   '  --speech-provider ID   Transcribe missing captions with openai, groq or custom (sends audio)',
@@ -47,7 +48,7 @@ async function main(args) {
   if (args[0] === 'mcp') return (await import('../src/mcp.mjs')).serve();
   if (args[0] === 'setup') return (await import('../src/setup.mjs')).setupCli(args.slice(1));
   if (!args.length || args.includes('--help') || args.includes('-h')) return console.log(usage);
-  if (args[0] === '--version') return console.log('1.3.0');
+  if (args[0] === '--version') return console.log('1.4.0');
   if (args[0] === 'studio') {
     const open = args[1] === '--open';
     if (args.length > (open ? 2 : 1)) throw new Error('Usage: studio [--open]');
@@ -77,7 +78,7 @@ async function main(args) {
   let input;
   while (args.length) {
     const arg = args.shift();
-    if (['--demo','--frames','--no-frames','--article','--x-posts','--public-dns','--vision','--rehearse','--practice'].includes(arg)) opts[arg.slice(2)] = true;
+    if (['--demo','--frames','--no-frames','--article','--x-posts','--gallery','--public-dns','--vision','--rehearse','--practice'].includes(arg)) opts[arg.slice(2)] = true;
     else if (['--format','--out','--skill-dir','--repair-out','--transcribe','--language','--focus','--budget',
       '--speech-provider','--speech-model','--speech-base-url','--provider','--model','--base-url','--goal','--frame-count','--segment-seconds','--max-frames','--max-requests','--mode'].includes(arg)) {
       if (!args[0]?.trim() || args[0].startsWith('-')) throw new Error('Missing value for ' + arg);
@@ -97,6 +98,8 @@ async function main(args) {
     throw new Error('learn uses local models only. Use the regular source command for explicit providers or fixed frame counts.');
   if (!learn && opts.mode) throw new Error('--mode is only supported with learn.');
   if (opts['x-posts'] && !learn && !opts.article) throw new Error('Use --x-posts with learn or --article.');
+  if (opts.gallery && (!learn || !opts['x-posts'] || opts.mode === 'host' || opts['no-frames']))
+    throw new Error('Use --gallery with learn --x-posts and fast, auto or local mode.');
   if ((opts.vision || opts.model || opts['base-url'] || (opts.goal && !learn)) && !opts.provider && !(opts.vision && format === 'brief'))
     throw new Error('Select a --provider to use model options.');
   if (opts['frame-count'] && !opts.vision) throw new Error('Use --frame-count with --vision.');
@@ -138,7 +141,8 @@ async function main(args) {
   if (learn) {
     const {learnTutorial} = await import('../src/learn.mjs');
     const result = await learnTutorial(input, {
-      kind: opts.article ? 'article' : 'auto', mode: format === 'brief' ? 'host' : opts.mode,
+      kind: opts.article ? 'article' : 'auto', gallery:opts.gallery,
+      mode: format === 'brief' ? (opts.mode === 'fast' || opts.gallery ? 'fast' : 'host') : opts.mode,
       maxFrames, segmentSeconds, goal:opts.goal, language:opts.language, transcribe:opts.transcribe,
       focus:opts.focus, budget:options.budget, publicDns:options.publicDns, xPosts:options.xPosts, vision:!opts['no-frames']
     });
@@ -162,7 +166,8 @@ async function main(args) {
   else {
     const text = format === 'agents-md' ? renderSkill(recipe, true) :
       JSON.stringify(format === 'brief' ? { ...recipe.brief, segments:recipe.segments,
-        frameTimes:recipe.visualEvidence.map(f=>f.timestampSec), requestCount:requestCount(recipe) } : recipe, null, 2) + '\n';
+        ...(recipe.visualSummary && {visualSummary:recipe.visualSummary,visualEvidence:recipe.visualEvidence,warnings:recipe.warnings}),
+        frameTimes:recipe.visualEvidence.filter(f=>!f.sourceRef).map(f=>f.timestampSec), requestCount:requestCount(recipe) } : recipe, null, 2) + '\n';
     if (!out) process.stdout.write(text);
     else {
       await mkdir(path.dirname(out), { recursive: true });

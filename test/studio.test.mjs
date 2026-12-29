@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { startStudio } from '../src/studio.mjs';
+import { startStudio, studioOptions } from '../src/studio.mjs';
 
 async function session(t) {
   const {server,url} = await startStudio();
@@ -62,6 +62,47 @@ test('Studio serves the shared X parser and requires article consent even on an 
     const result=await post('prepare',{kind:'videoUrl',text:text+suffix});
     assert.equal(result.status,400);
     assert.doesNotMatch(result.data.error,/private/);
+  }
+});
+
+test('Studio permits gallery downloads only for a public X article with both permissions', async t => {
+  const {origin,post} = await session(t);
+  const home = await (await fetch(origin)).text();
+  assert.match(home, /id="gallery" type="checkbox" autocomplete="off" disabled>/);
+  assert.match(home, /pbs\.twimg\.com/);
+  const helpers = await fetch(origin + '/visual-evidence.mjs');
+  assert.match(helpers.headers.get('content-type'), /javascript/);
+  assert.match(await helpers.text(), /export function validMetrics/);
+  const article = {kind:'articleUrl',text:'https://x.com/example/status/123',xPosts:true,gallery:true};
+  for (const update of [{xPosts:false},{xPosts:'true'},{xPosts:undefined},{gallery:'true'},{gallery:1},
+    {kind:'article'},{kind:'videoUrl'},{text:'https://example.invalid/status/123'},
+    {text:article.text+'?token=secret'},{text:'https://x.com/example'}]) {
+    const result = await post('prepare',{...article,...update});
+    assert.equal(result.status,400);
+    assert.match(result.data.error,/Gallery requires/);
+    assert.doesNotMatch(result.data.error,/secret/);
+  }
+  for (const gallery of [undefined,false]) {
+    const opts = studioOptions({...article,gallery,visualReview:true},false);
+    assert.equal(opts.gallery,undefined);
+    assert.equal(opts.visualReview,undefined);
+    assert.equal(opts.segmentSeconds,undefined);
+  }
+  const opts = studioOptions(article,false);
+  assert.equal(opts.gallery,true);
+  assert.equal(opts.visualReview,true);
+  assert.equal(opts.segmentSeconds,300);
+  assert.equal(studioOptions({...article,segmentSeconds:90},false).segmentSeconds,90);
+});
+
+test('Studio measures frames from both JSON video links and local upload parameters', () => {
+  for (const frameCount of [1,'1',6,'auto']) {
+    const opts = studioOptions({frameCount},true);
+    assert.equal(opts.visualReview,true);
+    assert.equal(opts.gallery,undefined);
+  }
+  for (const frameCount of [0,'0',undefined]) {
+    assert.equal(studioOptions({frameCount,visualReview:true},true).visualReview,undefined);
   }
 });
 

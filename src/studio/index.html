@@ -62,6 +62,7 @@
               </div>
               <p id="url-hint" class="hint"></p>
               <label class="consent" id="x-posts-row" hidden><input id="x-posts" type="checkbox"><span data-zh="允许把这条公开帖的作者和帖子编号发给 FxTwitter 获取正文">Send this public author and post ID to FxTwitter to retrieve the text</span></label>
+              <label class="consent" id="gallery-row" hidden><input id="gallery" type="checkbox" autocomplete="off" disabled><span data-zh="另允许从 pbs.twimg.com 下载公开配图，在本机测量并识别文字（OCR）">Also download public images from pbs.twimg.com for local measurements and OCR</span></label>
               <label class="consent" id="dns-row"><input id="public-dns" type="checkbox"><span data-zh="代理网络使用公共 DNS（域名发给 Google）">Use public DNS for proxy networks · sends hostname to Google</span></label>
             </div>
             <button id="choose-video" class="dropzone" hidden>
@@ -100,6 +101,7 @@
               <span id="video-hint" class="hint grow"></span>
               <button class="quiet text-link" id="speech-models"><i data-icon="download"></i><span data-zh="语音模型">Speech models</span></button>
             </div>
+            <p class="hint" id="visual-hint" hidden data-zh="本机可测量画面并尝试识别文字（OCR），无需视觉模型。生成工作流前不会将画面发给模型。">Measurements and OCR run locally without a vision model. Images stay local until you request a workflow.</p>
             <details id="speech-api" hidden open>
               <summary><span id="speech-target"></span></summary>
               <div class="speech-grid">

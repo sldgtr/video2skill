@@ -1,5 +1,7 @@
 import { isXHost, parseXStatusUrl } from './x-status.mjs';
 
+import { validMetrics, ocrDisagrees } from './visual-evidence.mjs';
+
 const $ = id => document.getElementById(id);
 const all = selector => document.querySelectorAll(selector);
 const token = location.hash.slice(1);
@@ -94,6 +96,12 @@ function diagnostic(text) {
     [/^A complete preview interval/, '预览缺少一个完整的采样间隔，请回看原视频中的短暂操作。'],
     [/^No captions read/, '没有字幕，仅有画面或视频简介。请核对画面后再生成工作流。'],
     [/^Frame review required/, '缺少字幕或语音依据，请按时间戳复核原帧。画面差异无法证明优劣、修改顺序、因果、操作、意图或成功。'],
+    [/^Gallery requires/, '请使用公开 X 帖子链接，分别授权读取正文和下载图片。'],
+    [/^Prepared (\d+) of (\d+) X images/, '已读取 $1 / $2 张配图，其余内容请核对原帖。'],
+    [/^Gallery preview uses/, '本机测量与 OCR 结果仅供参考，请对照原图复核。'],
+    [/^OCR readings are untrusted/, 'OCR 可能有误，请对照原图核实数字和标签。'],
+    [/^Visual measurements unavailable for (F\d+)/, '$1 无法测量，请检查 FFmpeg 和原图。'],
+    [/^Potentially risky text detected/, '图片中可能含危险指令，请勿执行。'],
     [/^X post images/, '只提取了图片引用，未查看图片内容。请对照原帖核实。'],
     [/^X article embeds were not inspected \((\d+) blocks\)/, '长文内有 $1 个嵌入内容块，尚未查看图片或播放视频，请回看原文。'],
     [/^X post video was not inspected/, '文章模式未读取视频内容。要查看视频，请切换到“视频链接”。'],
@@ -200,6 +208,8 @@ function progress() {
       ? t('Preparing video. Missing captions will use the selected speech API.', '正在处理视频，缺字幕时会调用所选语音接口。')
       : videoSource()
       ? t('Preparing video. Local transcription can take several minutes.', '正在处理视频，本机转写可能需要几分钟。')
+      : $('gallery').checked
+      ? t('Downloading public images and checking them locally…', '正在下载公开配图并在本机测量、识别文字…')
       : t('Selecting source passages…', '正在整理原文…'),
     practice: t('Checking practice files locally…', '正在本机核对练习文件…'),
     reason: t('Waiting for the model to finish…', '正在等待模型完成…'),
@@ -333,11 +343,24 @@ function updateSource() {
   $('video-settings').hidden = !videoSource();
   const dynamic = videoSource() && $('frames').value === 'auto';
   $('max-frames-row').hidden = !dynamic;
-  $('segments').options[0].disabled = dynamic;
-  if (dynamic && $('segments').value === 'off') {
+  const post = k === 'url' && parseXStatusUrl($('url').value.trim());
+  $('gallery-row').hidden = $('x-posts-row').hidden = !post || videoSource();
+  $('gallery').disabled = $('gallery-row').hidden || !$('x-posts').checked;
+  if ($('gallery').disabled) $('gallery').checked = false;
+  if ($('gallery').checked) {
+    state.previousFocus ??= $('focus').value;
+    $('focus').value = 'full';
+  } else if (state.previousFocus) {
+    $('focus').value = state.previousFocus;
+    delete state.previousFocus;
+  }
+  $('focus').disabled = $('gallery').checked;
+  const needsSegments = dynamic || $('gallery').checked;
+  $('segments').options[0].disabled = needsSegments;
+  if (needsSegments && $('segments').value === 'off') {
     $('segments').value = 'auto';
     state.forcedSegments = true;
-  } else if (!dynamic && state.forcedSegments) {
+  } else if (!needsSegments && state.forcedSegments) {
     $('segments').value = 'off';
     state.forcedSegments = false;
   }
@@ -351,18 +374,17 @@ function updateSource() {
     ? (file.size / MiB).toFixed(1) + ' MiB · ' + t('Click to replace', '点击更换')
     : 'MP4 · MKV · MOV · WebM · ≤ 512 MiB';
   $('dns-row').hidden = k !== 'url' || (urlMode() !== 'articleUrl' && !directVideo($('url').value));
-  const post = k === 'url' && parseXStatusUrl($('url').value.trim());
-  $('x-posts-row').hidden = !post || videoSource();
+  $('visual-hint').hidden = $('frames').value === '0';
   $('url-hint').textContent = post && !videoSource()
-    ? t('For an X video choose Video link. Article mode reads text and image links only.',
-      '要读取 X 视频，请选“视频链接”。文章模式只读取正文和图片链接。')
+    ? t('Select Video link for X videos. Images are optional. Local review needs FFmpeg, no vision model.',
+      '视频请选择“视频链接”。配图可选，本机预览需要 FFmpeg，无需视觉模型。')
     : videoSource()
     ? t('YouTube, Bilibili, Vimeo, public X videos or a direct video link (up to 512 MiB). Loading a link contacts the site.',
       '支持 YouTube、哔哩哔哩、Vimeo、X 公开视频和视频直链（直链上限 512 MiB），整理时会访问该网站。')
     : t('Use a public HTTP or HTTPS article. Loading a link contacts the site.', '请使用公开文章的 HTTP 或 HTTPS 链接，整理时会访问该网站。');
   $('video-hint').textContent = $('frames').value === '0'
     ? t('Speech needs a local Whisper model.', '转写需要本机 Whisper 模型。')
-    : t('Frames need ffmpeg. Use a vision model to interpret them.', '截取画面需要 ffmpeg，解读画面需要视觉模型。');
+    : t('Frame capture requires FFmpeg.', '截取画面需要 FFmpeg。');
   const sample = k === 'article' && state.catalog && $('article').value === state.catalog.sample;
   $('sample').hidden = Boolean(sample);
   const source = $('source-info');
@@ -378,7 +400,10 @@ function updateSource() {
     balanced: t('Include the surrounding context for each key step.', '保留关键步骤及其相邻的上下文。'),
     full: t('Consider every passage within the character limit.', '在字符上限内考虑全部段落。'),
   }[$('focus').value];
-  if ($('segments').value !== 'off') $('focus-hint').textContent += t(
+  if ($('gallery').checked) $('focus-hint').textContent = t(
+    'Keep images with the surrounding text. Headings and character limits split the article into segments.',
+    '配图随正文保留，文章按标题和字符上限分段。');
+  else if ($('segments').value !== 'off') $('focus-hint').textContent += t(
     ' Chapters and text limits can split a window. Articles use headings and text limits. More segments mean more model requests.',
     ' 章节和字符上限会进一步分段。文章按标题和字符上限分段。分段越多，模型请求越多。');
   updateSpeech();
@@ -399,7 +424,7 @@ function videoHost(host) {
 }
 $('url').oninput = () => {
   $('public-dns').checked = false;
-  $('x-posts').checked = false;
+  $('gallery').checked = $('x-posts').checked = false;
   try {
     const value = $('url').value.trim();
     const video = videoHost(new URL(value).hostname) || directVideo(value) || parseXStatusUrl(value)?.hasVideoPath;
@@ -408,7 +433,7 @@ $('url').oninput = () => {
   invalidate();
 };
 $('article').oninput = $('captions').oninput = $('budget').oninput = invalidate;
-$('public-dns').onchange = $('x-posts').onchange = invalidate;
+$('public-dns').onchange = $('x-posts').onchange = $('gallery').onchange = invalidate;
 all('input[name="url-type"], #source-fields select').forEach(item => { item.onchange = invalidate; });
 $('segment-seconds').oninput = $('max-frames').oninput = invalidate;
 $('segments').onchange = () => { state.forcedSegments = false; invalidate(); };
@@ -422,7 +447,7 @@ $('clear').onclick = () => {
   if (state.kind === 'video') state.video = null;
   else $(state.kind).value = '';
   $('public-dns').checked = false;
-  $('x-posts').checked = false;
+  $('gallery').checked = $('x-posts').checked = false;
   delete state.names[state.kind];
   invalidate();
   if (state.kind !== 'video') $(state.kind).focus();
@@ -561,7 +586,10 @@ async function prepareSource() {
       throw new Error(t('Keep pasted text within 2 MiB.', '粘贴内容不能超过 2 MiB。'));
     }
     if (state.kind === 'url') checkUrl(text, kind);
-    if (kind === 'articleUrl' && parseXStatusUrl(text)) args.xPosts = $('x-posts').checked;
+    if (kind === 'articleUrl' && parseXStatusUrl(text)) {
+      args.xPosts = $('x-posts').checked;
+      if (args.xPosts && $('gallery').checked) args.gallery = true;
+    }
     if ((kind === 'articleUrl' || (kind === 'videoUrl' && directVideo(text))) && $('public-dns').checked) args.publicDns = true;
     if (kind === 'videoUrl' && speechApi) args.speechApi = speechApi;
     acceptResult(await api('prepare', { kind, text, ...args }));
@@ -642,6 +670,8 @@ function inspectText(row) {
         el('pre','passage',path.parsed));
     }
   }
+  const link = linkedFrame(row);
+  if (link) items.push(link);
   if (row.line && state.kind === 'article') items.push(action(t('Find in source', '定位到原文'), 'outlined', () => jumpToLine(row.line)));
   openInspector([rowId(row), position(row)].filter(Boolean).join(' · '), ...items);
 }
@@ -654,6 +684,8 @@ function passage(row) {
   const body = el('div');
   const kind = row.role || (row.command ? 'command' : row.kind);
   body.append(el('div', 'passage' + (['heading','command','note'].includes(kind) ? ' ' + kind : ''), row.text));
+  const link = linkedFrame(row);
+  if (link) body.append(link);
   if (risk) body.append(note(risk, true));
   if (row.reviewNote) body.append(note(row.reviewNote));
   wrapper.append(ref, body);
@@ -673,47 +705,132 @@ function frameReason(i) {
   if (!reason) return '';
   return t(reason, ({ command: '命令', chapter: '章节', 'speech cue': '语音提示', 'scene change': '场景变化', coverage: '时间覆盖' })[reason] || reason);
 }
+function frameLabel(i) {
+  const frame = state.data.recipe.visualEvidence[i];
+  return [frame.id, frame.sourceRef, position(frame)].filter(Boolean).join(' · ');
+}
+function modelReading(frame) {
+  return frame.observation !== frame.preview ? frame.observation : '';
+}
+function region(area) {
+  if (!zh) return area;
+  if (area === 'even') return '分布均匀';
+  const [y, x] = area.split(' ');
+  return ({top:['左上','中上','右上'], middle:['左侧','中央','右侧'], bottom:['左下','中下','右下']})[y]?.[['left','center','right'].indexOf(x)] || area;
+}
+function palette(metrics, full = false) {
+  const list = el('span', 'palette');
+  if (!validMetrics(metrics)) return list;
+  for (const {hex, percent} of metrics.palette) {
+    const label = hex + ' · ' + percent + '%';
+    const chip = el('span', 'color-chip');
+    const swatch = el('span', 'swatch');
+    swatch.style.backgroundColor = hex;
+    chip.title = label;
+    chip.append(swatch);
+    if (full) chip.append(el('span', '', label));
+    else chip.setAttribute('aria-label', label);
+    list.append(chip);
+  }
+  return list;
+}
+function locations(m) {
+  return t('Brightest · ', '最亮区域 · ') + region(m.lightAt) + t(' / Most detail · ', ' / 细节最密 · ') + region(m.detailAt);
+}
+function linkedFrame(row) {
+  const i = state.data.recipe.visualEvidence?.findIndex(f => f.sourceRef === rowId(row));
+  if (!(i >= 0)) return null;
+  return action(t('View image ', '查看图片 ') + state.data.recipe.visualEvidence[i].id, 'ref', () => inspectFrame(i));
+}
 function inspectFrame(i) {
-  const image = state.data.images[i];
-  const evidence = state.data.recipe.visualEvidence?.[i];
-  const title = 'F' + (i + 1) + ' · ' + time(image.timestampSec);
-  const children = [frameImage(image, title)];
+  const {images, recipe} = state.data;
+  const frame = recipe.visualEvidence[i];
+  const title = frameLabel(i);
+  const children = [frameImage(images[i], title)];
   if (frameReason(i)) children.push(el('p', 'hint', t('Selected for ', '抽帧依据 · ') + frameReason(i)));
-  if (evidence?.observation) {
-    children.push(el('p', 'warning', t('Model observation. Check against this frame.', '模型对画面的解读，请结合原图核对。')),
-      el('p', '', evidence.observation));
+  if (frame.sourceRef) {
+    const row = recipe.steps.find(row => rowId(row) === frame.sourceRef);
+    if (row) children.push(action(t('Source · ', '原文 · ') + frame.sourceRef, 'outlined', () => inspectText(row)));
+  }
+  if (frame.sameAs) children.push(el('p', 'hint', t('Same image as ', '与此图重复 · ') + frame.sameAs));
+  const m = frame.metrics;
+  if (validMetrics(m)) {
+    children.push(palette(m, true), el('p', '', locations(m)), el('p', 'hint', [
+      t('Mean lightness ', '平均明度 ') + m.lightness + '/100', t('Tonal span ', '明暗跨度 ') + m.span + '/100',
+      t('Edge coverage ', '边缘占比 ') + m.edges + '%', t('Fine texture ', '纹理指数 ') + m.texture
+    ].join(' · ')));
+  }
+  if (frame.ocr?.text) {
+    children.push(el('p', 'hint', 'OCR · ' + frame.ocr.engine + t(' · Verify against the image', ' · 请对照原图复核')),
+      el('p', 'passage', frame.ocr.text));
+  } else children.push(el('p', 'hint', t('No local OCR reading.', '本机 OCR 无读数。')));
+  if (modelReading(frame)) {
+    children.push(el('p', 'warning', ocrDisagrees(frame)
+      ? t('Model interpretation contains numbers missing from OCR. Check the image.', '模型解读中有数字未在 OCR 中找到，请核对原图。')
+      : t('Model interpretation. Check against this image.', '模型推测，请结合原图核对。')),
+      el('p', '', frame.observation));
   }
   openInspector(title, ...children);
 }
-function frames() {
-  const grid = el('div', 'frame-grid');
-  state.data.images.forEach((image, i) => {
-    const label = 'F' + (i + 1) + ' · ' + time(image.timestampSec);
-    const thumb = action('', 'thumb', () => inspectFrame(i));
-    thumb.append(frameImage(image, ''), el('span', '', [label, frameReason(i)].filter(Boolean).join(' · ')));
-    grid.append(thumb);
-  });
-  return grid;
+function imageCard(i) {
+  const {images, recipe} = state.data;
+  const frame = recipe.visualEvidence[i];
+  const card = action('', frame.sourceRef ? 'observation attachment' : 'observation', () => inspectFrame(i));
+  const content = el('span', 'observation-content');
+  const header = el('span', 'observation-label');
+  header.append(el('strong', 'mono', frameLabel(i)), palette(frame.metrics));
+  const caption = modelReading(frame) ? t('Model · ', '模型推测 · ') + frame.observation
+    : validMetrics(frame.metrics) ? locations(frame.metrics) : t('View image', '查看图片');
+  const text = Array.from(caption);
+  content.append(header, el('span', 'observation-text', text.slice(0, 100).join('') + (text.length > 100 ? '…' : '')));
+  if (frame.ocr?.text) content.append(el('span', 'ocr-line', 'OCR · ' + frame.ocr.text));
+  if (ocrDisagrees(frame)) content.append(el('span', 'hazard', t('Check numbers', '数字待复核')));
+  card.append(frameImage(images[i], ''), content);
+  card.title = t('View image and readings', '查看原图和读数');
+  return card;
 }
-
-function observationStrip(recipe) {
+function comparisonText(text) {
+  if (!zh) return text;
+  const reading = /^Repeated OCR reading (.+?)\.(?: Check possible zero characters against (#\w+)\.)?$/.exec(text);
+  if (reading) return '多张图读到 ' + reading[1] + (reading[2] ? '，请核对易混淆的零，候选值 ' + reading[2] : '');
+  const labels = { 'Mean lightness':'平均明度', 'Tonal span':'明暗跨度', 'Fine texture index':'纹理指数',
+    'Edge coverage':'边缘占比', 'Strongest detail':'细节最密区域', 'Brightest region':'最亮区域' };
+  const range = /^(.+) ranges from (.+) to (.+)\.$/.exec(text);
+  if (range && labels[range[1]]) return labels[range[1]] + ' · ' + range[2] + ' 至 ' + range[3];
+  const common = /^(.+) is at (.+) in (\d+) of (\d+) distinct previews\.$/.exec(text);
+  if (common && labels[common[1]]) return common[4] + ' 张不同画面中，有 ' + common[3] + ' 张的' + labels[common[1]] + '位于' + region(common[2]);
+  return text;
+}
+function visualReview(recipe) {
+  const panel = el('section', 'visual-review');
+  const summary = recipe.visualSummary;
+  if (summary) {
+    panel.append(el('strong', '', [
+      t('Local review ', '本机预览 ') + summary.analyzed + '/' + summary.total,
+      t('Unique ', '去重后 ') + summary.unique, t('Measured ', '已测量 ') + summary.measured, 'OCR ' + summary.ocrRead
+    ].join(' · ')));
+  }
   const strip = el('div', 'observation-strip');
   strip.setAttribute('role', 'group');
-  strip.setAttribute('aria-label', t('Frame observations', '画面观察'));
-  state.data.images.forEach((image, index) => {
-    const frame = recipe.visualEvidence?.[index];
-    const label = 'F' + (index + 1) + ' · ' + time(frame?.timestampSec ?? image.timestampSec);
-    const card = action('', 'observation', () => inspectFrame(index));
-    const content = el('span', 'observation-content');
-    const header = el('span', 'observation-label');
-    header.append(el('strong', 'mono', label), el('span', '', t('Frame observation', '画面观察')));
-    const text = Array.from(frame?.observation || t('Open to inspect the original frame.', '点击查看原始画面。'));
-    content.append(header, el('span', 'observation-text', text.slice(0, 160).join('') + (text.length > 160 ? '…' : '')));
-    card.append(frameImage(image, ''), content);
-    card.title = t('View full frame and observation', '查看完整画面与解读');
-    strip.append(card);
-  });
-  return strip;
+  strip.setAttribute('aria-label', t('Image readings', '画面读数'));
+  state.data.images.forEach((_, i) => strip.append(imageCard(i)));
+  panel.append(strip, el('p', 'hint', t('Open an image to verify OCR and interpretations. Measurements describe previews only.',
+    '点击图片复核 OCR 和推测。测量值仅描述预览图。')));
+  if (summary?.comparisons?.length) {
+    const details = el('details', 'segment');
+    details.append(el('summary', '', t('Compare images', '对比画面') + ' · ' + summary.comparisons.length));
+    for (const item of summary.comparisons) {
+      const row = el('div', 'comparison');
+      row.append(el('span', '', comparisonText(item.text)));
+      for (const ref of item.refs) {
+        const i = recipe.visualEvidence.findIndex(f => f.id === ref);
+        if (i >= 0) row.append(action(ref, 'ref', () => inspectFrame(i)));
+      }
+      details.append(row);
+    }
+    panel.append(details);
+  }
+  return panel;
 }
 
 function reportItems() {
@@ -843,7 +960,7 @@ $('practice').onclick = () => task('practice', async () => {
 function requestsLabel(data) {
   const n = data.requestCount;
   if (!Number.isSafeInteger(n) || n < 0) return t('Request count unavailable. Prepare again.', '请求次数未知，请重新整理。');
-  const label = t(number(n) + (n === 1 ? ' model request' : ' model requests'), '模型请求 ' + number(n) + ' 次');
+  const label = t('On generation · ' + number(n) + (n === 1 ? ' model request' : ' model requests'), '生成时请求模型 ' + number(n) + ' 次');
   if (!data.images.length) return label;
   const workflows = data.recipe.segments?.length ?? 1;
   return label + t(' (' + (n - workflows) + ' vision + ' + workflows + ' workflow)',
@@ -890,15 +1007,7 @@ function timeline(out, recipe) {
         if (row) block.append(passage(row));
         else {
           const i = recipe.visualEvidence?.findIndex(f => f.id === ref);
-          if (i >= 0) {
-            const frame = recipe.visualEvidence[i];
-            const button = action('', 'observation', () => inspectFrame(i));
-            const content = el('span','observation-content');
-            content.append(el('span','observation-label',[ref,time(frame.timestampSec),frameReason(i)].filter(Boolean).join(' · ')),
-              el('span','observation-text',frame.observation || t('Open the original frame', '查看原始画面')));
-            button.append(frameImage(state.data.images[i],''),content);
-            block.append(button);
-          }
+          if (i >= 0) block.append(imageCard(i));
         }
       }
     };
@@ -921,7 +1030,7 @@ function renderWorkflow(out, recipe) {
   out.append(el('p', 'warning', t('Model interpretation. Open the references and verify each action before use.',
     '以下是模型解读，请点击引用核对原文和画面，再决定是否执行。')));
   out.append(el('h3', 'workflow-goal', recipe.workflow.goal));
-  if (state.data.images.length) out.append(observationStrip(recipe));
+  if (state.data.images.length) out.append(visualReview(recipe));
   if (state.data.possibleChanges?.length) {
     const changes = el('details','segment');
     changes.open = true;
@@ -952,7 +1061,7 @@ function renderWorkflow(out, recipe) {
         if (refs.has(ref)) links.append(action(ref, 'ref', refs.get(ref)));
         if (key === 'steps' && row.segmentId && ref.startsWith('F')) {
           const frame = recipe.visualEvidence.find(item => item.id === ref);
-          if (frame?.observation) body.append(el('div','hint',ref + ' · ' + frame.observation.slice(0,240)));
+          if (frame && modelReading(frame)) body.append(el('div','hint',ref + ' · ' + frame.observation.slice(0,240)));
         }
       }
       body.append(links);
@@ -972,7 +1081,14 @@ function viewText() {
     case 'workflow': return $('review').innerText;
     default: {
       const rows = state.view === 'steps' ? recipe.steps : recipe.brief.evidence;
-      return rows.map(row => [rowId(row), position(row), row.text, riskText(row), row.reviewNote].filter(Boolean).join('  ')).join('\n');
+      const lines = rows.map(row => [rowId(row), position(row), row.text, riskText(row), row.reviewNote].filter(Boolean).join('  '));
+      if (state.view === 'evidence' && recipe.visualSummary) {
+        for (const [i,frame] of recipe.visualEvidence.entries())
+          lines.push([frameLabel(i),frame.preview,modelReading(frame)].filter(Boolean).join('  '));
+        lines.push(...recipe.visualSummary.comparisons.map(row=>comparisonText(row.text)+' ['+row.refs.join(', ')+']'));
+        lines.push(...recipe.warnings.map(diagnostic));
+      }
+      return lines.join('\n');
     }
   }
 }
@@ -1044,7 +1160,7 @@ function renderReview() {
     return;
   }
   for (const message of warnings) {
-    if (/^(?:X post (?:images|video)|X article embeds|Frame review required)/.test(message))
+    if (/^(?:X post (?:images|video)|X article embeds|Prepared \d+ of \d+ X images|Frame review required)/.test(message))
       out.append(el('p', 'warning', diagnostic(message)));
   }
   if (state.view === 'timeline') {
@@ -1058,7 +1174,7 @@ function renderReview() {
   if (errors.length) out.append(el('p', 'warning', diagnostic(errors[0])));
   if (state.view === 'steps' && stats.redacted) out.append(el('p', 'warning',
     t('Original steps may include unmasked secrets.', '完整步骤可能包含未遮盖的敏感信息。')));
-  if (images.length) out.append(frames());
+  if (images.length) out.append(visualReview(recipe));
   const rows = state.view === 'evidence' ? evidence : recipe.steps;
   if (!rows.length && !images.length) out.append(el('p', 'warning', diagnostic(recipe.warnings?.[0]) ||
     t('No text selected. Check the source and character limit.', '没有选中正文，请检查素材与字符上限。')));
@@ -1176,7 +1292,7 @@ function updateDestination() {
   const model = $('model').value.trim();
   const info = endpointInfo();
   const data = state.data;
-  const frames = data?.images.length || 0;
+  const frames = data?.recipe.segments ? data.recipe.visualEvidence?.filter(f => !f.sameAs).length || 0 : data?.images.length || 0;
   const brief = data?.recipe.brief;
   const hasInput = Boolean(brief?.evidence.length || frames);
   const countKnown = Number.isSafeInteger(data?.requestCount) && data.requestCount > 0;
@@ -1194,8 +1310,8 @@ function updateDestination() {
     : t('Request count unavailable. Prepare again.', '请求次数未知，请重新整理。');
   $('payload').textContent = !hasInput
     ? t('Prepare at least one passage or frame first.', '请先整理出至少一段文字或一张画面。')
-    : planLabel(data) + (frames ? t(' · ' + frames + ' frames sent for interpretation. Observations go into workflow requests.',
-      ' · 发送 ' + frames + ' 张画面供解读，画面解读会用于生成工作流。') : '') +
+    : planLabel(data) + (frames ? t(' · ' + frames + ' images sent for interpretation. Readings and observations may be included in workflow requests.',
+      ' · 发送 ' + frames + ' 张图片供解读，读数和解读可能用于生成工作流。') : '') +
       t(' Your goal may repeat. Evidence totals include repeated passages, excluding instructions, references, goals and frame observations. Check for secrets before sending.',
         ' 需求可能重复发送。证据总字数包含重复段落，另会发送提示词、来源编号、需求及可能的画面解读。发送前请检查敏感信息。');
   $('cost').textContent = knownTextOnly ? t('Choose a vision model for frames.', '有画面时请选择视觉模型。')

@@ -1,5 +1,6 @@
 import { classifyBlock, distill, extractArticle } from './article.mjs';
 import { windows } from './segments.mjs';
+import { numbers } from './visual-evidence.mjs';
 import { buildRecipe } from './recipe.mjs';
 import { extractTutorialElements } from './extractor.mjs';
 
@@ -31,7 +32,7 @@ export function redact(text) {
 // Check literal numeric settings only. This is not a semantic fact checker.
 // Deliberately do not use source IDs, timecodes or the user's goal as evidence.
 function quantities(text) {
-  return text.replace(/^\s*\d+[.)]\s+/, '').match(/(?<![a-zA-Z0-9_])[-+]?\d+(?:\.\d+)?(?:%|％)?/g) || [];
+  return numbers(text.replace(/^\s*\d+[.)]\s+/, ''));
 }
 
 export function unsupportedNumbers(text, cited) {
@@ -68,6 +69,10 @@ export function prepareBrief(recipe, { focus = 'balanced', budget = 6000, segmen
     }
   }
   const mandatory = new Set(distill(blocks, {budget:0}).blocks);
+  // Repeated photo URLs have distinct source positions. Removing a repeated
+  // passage would orphan the corresponding visual reference in the brief.
+  const attached = new Set((recipe.visualEvidence || []).map(f=>f.sourceRef).filter(Boolean));
+  for (const block of blocks) if (attached.has(block.id)) mandatory.add(block);
   const core = b => b && (b.kind !== 'prose' || mandatory.has(b));
   const segmented = segmentSeconds !== undefined;
   const groups = segmented ? windows(recipe, blocks, segmentSeconds) : [blocks];

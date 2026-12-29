@@ -84,6 +84,7 @@ export async function ingest(input, options = {}) {
     if (/^https?:\/\//i.test(input)) {
       const article = await (options.fetchArticle || fetchArticle)(input, { publicDns: options.publicDns, xPosts: options.xPosts });
       ({text, format, url} = article);
+      if (article.attachments?.length) options.collectGallery?.(article.attachments);
       warnings.push(...(article.warnings || []));
     } else {
       if (!/\.(?:md|markdown|txt|html?)$/i.test(input)) throw new Error('Choose an article URL, Markdown, text or HTML file.');
@@ -137,7 +138,10 @@ export async function ingest(input, options = {}) {
           warnings.push('yt-dlp unavailable. Using public YouTube data without keyframes.');
           ({ info, cues: subtitles } = await fetchYouTube(source.sourceUrl, options));
         }
-        if (!fallback && !inspect) {
+        // The X extractor already enumerates subtitle tracks. Avoid fetching
+        // the same status a second time when it explicitly reports none.
+        const noTracks = source.platform === 'x' && Array.isArray(info.subtitleTracks) && !info.subtitleTracks.length;
+        if (!fallback && !inspect && !noTracks) {
           try {
             subtitles = (await runner.fetchSubtitles(source.sourceUrl, { dir: await scratch(), ...cueOptions }))?.cues || [];
           } catch (error) { warnings.push('Caption download failed: ' + error.message); }
@@ -148,7 +152,12 @@ export async function ingest(input, options = {}) {
     const needsAudio = !subtitles.length && speechRequested && !inspect;
     if (!inspect && (needsAudio || options.capture) && !videoPath) {
       if (!remoteVideo || fallback) throw new Error('Supply local video or install yt-dlp for audio and frames.');
-      videoPath = await runner.downloadVideo(source.sourceUrl, { dir: await scratch() });
+      // The old 480p ceiling can select a 320px rendition on X. A small
+      // control or price cannot be recovered by scaling that image later.
+      const detailed = options.visualReview && source.platform === 'x' && options.capture;
+      videoPath = await runner.downloadVideo(source.sourceUrl, { dir: await scratch(),
+        ...(detailed && {format:'b[height<=1080][ext=mp4][protocol=https]/b[height<=1080][ext=mp4]/b[height<=1080]/b'})
+      });
     }
     if (needsAudio) {
       try {
@@ -179,6 +188,7 @@ export async function ingest(input, options = {}) {
     if (options.capture && !inspect) {
       const samples = await readFrames({videoPath, info, extraction, subtitles, dir: await scratch(),
         count: options.frameCount, maxFrames: options.maxFrames, compactFrames: options.compactFrames,
+        highDetail: options.visualReview === true,
         warn: message => warnings.push(message),
         executor: options.ffmpegExecutor });
       options.capture(samples);

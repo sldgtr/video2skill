@@ -8,13 +8,13 @@
 
 **[Try the browser demo](https://sldgtr.github.io/video2skill/)** · Paste captions or an article, inspect the evidence and download SKILL.md. Text stays in your browser. No sign-in or installation.
 
-**[Download v1.3.0](https://github.com/sldgtr/video2skill/releases/download/v1.3.0/video2skill-1.3.0.zip)** · Extract the ZIP and run `node bin/video2skill.mjs studio --open` with Node.js 20+.
+**[Download v1.4.0](https://github.com/sldgtr/video2skill/releases/download/v1.4.0/video2skill-1.4.0.zip)** · Extract the ZIP and run `node bin/video2skill.mjs studio --open` with Node.js 20+.
 
 ![Local studio reading the selection mode and character limit from a silent recording](./assets/studio-result.png)
 
 **One frame, no transcript.** In this [12-second screen recording](https://github.com/sldgtr/video2skill/releases/download/v1.1.0/silent-studio.mp4), a local Qwen3-VL 2B model read `Focused` and `450` from the [frame at 6.18 seconds](./assets/silent-input.png). Compare those values with the generated steps. One frame cannot establish the order of clicks. [Reproduce the test](docs/silent-demo.md).
 
-Turn tutorial articles, videos and captions into a reusable checklist with source lines or timestamps. Start with local extraction. Add speech recognition, screenshots and a model when you need them.
+Turn tutorial articles, videos and captions into a reusable checklist with source lines or timestamps. Start with local extraction. Add local OCR and frame measurements, speech recognition or a vision model when you need them. Version 1.4 adds local readings without a vision model and optional image sharing with an assistant.
 
 [Sample captions](examples/demo-tutorial.vtt) → [Generated SKILL.md](examples/demo-skill/SKILL.md) · [JSON recipe](examples/demo-skill/recipe.json)
 
@@ -40,7 +40,7 @@ The demo runs offline. Use a fresh output directory each time to avoid overwriti
 
 ## Learn a tutorial from this checkout
 
-Try these commands in the extracted v1.3.0 ZIP or in a checkout. The first two create and verify a skill from a local article. The third checks the copy-and-compare example in a temporary directory.
+Try these commands in the extracted v1.4.0 ZIP or in a checkout. The first two create and verify a skill from a local article. The third checks the copy-and-compare example in a temporary directory.
 
 ~~~sh
 node bin/video2skill.mjs learn examples/workflow-article.md --mode host --out first-lesson
@@ -48,19 +48,25 @@ node bin/video2skill.mjs verify first-lesson
 node bin/video2skill.mjs learn examples/practice/pass.md --mode host --practice --out copy-check
 ~~~
 
-Try a [local video or public link](docs/learn.md) with `learn`. It follows [changes on screen](docs/frames.md) and [groups evidence by chapter](docs/segments.md). A short clip may have no captions. To read the screen, install FFmpeg and the [local vision model](docs/managed.md). The [practice check](docs/practice.md) uses fixed file operations in temporary storage. It never launches a tutorial script.
+`--mode host` prepares text only. `--mode fast` samples frames with FFmpeg and records local OCR and approximate pixel measurements without a vision model. `--mode local` adds review with the installed managed model. The CLI adds local speech to fast mode only when you pass `--transcribe`. Read the [learning guide](docs/learn.md), [frame and local reading details](docs/frames.md), [chapter review](docs/segments.md) and [practice checks](docs/practice.md). The practice check uses fixed file operations in temporary storage and never launches a tutorial script.
 
 ### Public X and Twitter links
 
-For a known video, use the `/video/1` URL or set `kind: "video"` in MCP. These go directly to yt-dlp.
+For a known video, use the `/video/1` URL or set `kind: "video"` in MCP. These go directly to yt-dlp. A plain status URL needs an FxTwitter lookup allowed with `--x-posts` in the CLI or `VIDEO2SKILL_X_POSTS=1` on an MCP server. Studio asks for consent in **Web article** mode.
 
-For a plain status URL, [allow FxTwitter lookup](docs/learn.md#public-xtwitter-status-links) with `--x-posts` in CLI or `VIDEO2SKILL_X_POSTS=1` on your MCP server. Studio asks for consent in **Web article** mode. FxTwitter receives the public author and post ID without tracking parameters. Paste the text instead for private material.
+To read public post photos locally with OCR and measurements, use `--gallery` with `fast`, `auto` or `local` mode.
 
-The reader keeps the article, gallery links and embedded media references in order. Check the images yourself. For silent videos, compare the cited frames before drawing conclusions about intent or success.
+~~~sh
+node bin/video2skill.mjs learn 'https://x.com/USER/status/ID' --x-posts --gallery --mode fast --out x-review
+~~~
+
+On MCP, also set `VIDEO2SKILL_ALLOW_VISION=1` and pass `gallery: true` or set server `VIDEO2SKILL_GALLERY=1`. Images reach the current assistant only with user approval, server `VIDEO2SKILL_SHARE_IMAGES=1` and per-call `shareImages: true`. The ready shared result returns `imageAccess`, and `learn_images` returns the actual image pages separately from text chapters. On explicit request, `save_visual_skill` can save cited assistant notes from retrieved pages without writing images. See [X status links](docs/learn.md#public-xtwitter-status-links), [image sharing](docs/learn.md#share-images-with-the-current-assistant) and [Security](./SECURITY.md). Local readings are approximate. Never report an unread image, skipped attachment or failed video as seen.
 
 [Watch a 13-second recording](assets/source-practice.gif) of the [missing-directory example](examples/practice/repair.md). The original fails at the copy. The revised tutorial creates the directory first, passes the same comparison and downloads separately.
 
 ## Local studio
+
+Choose frames for a local OCR and pixel preview without a vision model. For X articles, approve text and image access separately. Previewing does not start remote vision inference.
 
 After cloning, run **`npm run studio`** or `node bin/video2skill.mjs studio --open`. No npm install. Switch between English and Chinese. Open an article, subtitles, a video or a public URL. Inspect the shorter brief and warnings before you send anything to a model. You can export without a key.
 
@@ -123,8 +129,10 @@ Setup records absolute paths to Node and this checkout. Keep both in place. For 
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `learn_tutorial` | `source`, optional `goal`, `kind` and `outDir` | Cited draft material or a ticket for a longer job. Optional `practice` exercises supported source operations. Automatic X post lookup needs the operator setting `VIDEO2SKILL_X_POSTS=1`. |
-| `learn_result` | `ticket`, optional `page` and `waitSeconds` | Retrieve a pending result or another chapter in the same session. |
+| `learn_tutorial` | `source`, optional `goal`, `kind`, `outDir`, `mode`, `gallery`, `shareImages` | Cited draft material or a ticket. X lookup and gallery need server switches. Image sharing needs operator and caller approval. |
+| `learn_result` | `ticket`, optional `page` and `waitSeconds` | Pending result, another text chapter or shared `imageAccess` in the same session. |
+| `learn_images` | `ticket`, `page` | One page of actual JPEG images from a ready shared ticket, at most three images and 2 MiB. |
+| `save_visual_skill` | `ticket`, `outDir`, `items` | Only on explicit user request, save a new bundle with cited assistant notes from retrieved image pages. Notes stay unverified and no images are written. |
 | `inspect_video_tutorial` | `source` | Read-only title, chapters, tools and risk estimate. Remote yt-dlp previews use metadata only. |
 | `video_to_skill` | `source`, optional `outDir` | Markdown, structured steps and high-risk lines. Optional output stays under the server working directory. |
 | `compile_transcript_to_skill` | `text`, optional `title` | Compile pasted notes or timed captions in memory. |
