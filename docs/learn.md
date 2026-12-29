@@ -1,6 +1,6 @@
 # Learn one tutorial
 
-Start with a public tutorial you can process or a local file. Use the v1.4.0 ZIP or a checkout. The hosted demo handles text only.
+Start with a public tutorial you can process or a local file. Use the v1.5.0 ZIP or a checkout. The hosted demo handles text only.
 
 ## Try it without an account
 

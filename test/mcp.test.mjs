@@ -20,7 +20,7 @@ for (const entry of [['bin/video2skill.mjs','mcp'], ['bin/video2skill-mcp.mjs']]
     assert.equal(bad.error.code, -32700);
     assert.deepEqual(out.map(r => r.id), [0,1,2,3,4,5,6,7]);
     assert.equal(out[0].result.protocolVersion, '2024-11-05');
-    assert.equal(out[0].result.serverInfo.version,'1.4.0');
+    assert.equal(out[0].result.serverInfo.version,'1.5.0');
     assert.deepEqual(out[1].result.tools.map(t=>t.name).sort(),
       ['compile_transcript_to_skill','inspect_video_tutorial','learn_images','learn_result','learn_tutorial','save_visual_skill','video_to_skill']);
     const schema = out[1].result.tools.find(t=>t.name==='save_visual_skill').inputSchema;
